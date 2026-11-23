@@ -29114,6 +29114,12 @@ static void test_skipped_recipient_tstr_alg(void)
     WOLFCOSE_CBOR_CTX ctx;
     int32_t alg = 0;
     int ret;
+#if (WOLFCOSE_MAX_MAP_ITEMS + 1u) < 24u
+    const size_t entries = WOLFCOSE_MAX_MAP_ITEMS + 1u;
+    uint8_t wide[4u + (2u * (WOLFCOSE_MAX_MAP_ITEMS + 1u))];
+    size_t wideLen = 0u;
+    size_t i;
+#endif
     /* COSE_recipient [protected {1:"A"}, unprotected {}, h''] - a text-string
      * alg in a skipped recipient is structurally valid and skipped. */
     uint8_t recip[] = {
@@ -29167,6 +29173,24 @@ static void test_skipped_recipient_tstr_alg(void)
                 "skipped null recipient consumed");
     TEST_ASSERT(alg == WOLFCOSE_ALG_ECDH_ES_HKDF_256,
                 "skipped null recipient decodes alg");
+
+#if (WOLFCOSE_MAX_MAP_ITEMS + 1u) < 24u
+    wide[wideLen++] = 0x83u;
+    wide[wideLen++] = 0x40u;
+    wide[wideLen++] = (uint8_t)(0xA0u | entries);
+    for (i = 0u; i < entries; i++) {
+        wide[wideLen++] = (uint8_t)(0x20u | i);
+        wide[wideLen++] = 0x00u;
+    }
+    wide[wideLen++] = 0x40u;
+
+    (void)XMEMSET(&ctx, 0, sizeof(ctx));
+    ctx.cbuf = wide;
+    ctx.bufSz = wideLen;
+    ret = wolfCose_DecodeSkippedRecipient(&ctx, &alg);
+    TEST_ASSERT(ret == WOLFCOSE_E_CBOR_MALFORMED,
+                "skipped recipient enforces the header map limit");
+#endif
 }
 #endif /* WOLFCOSE_ENCRYPT_DECRYPT || WOLFCOSE_MAC_VERIFY */
 

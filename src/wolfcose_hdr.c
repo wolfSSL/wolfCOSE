@@ -804,7 +804,8 @@ static int wolfCose_DecodeSkippedHdrAlg(WOLFCOSE_CBOR_CTX* ctx,
 #endif
         ret = wc_CBOR_DecodeMapStart(ctx, &mapCount);
     }
-    if ((ret == WOLFCOSE_SUCCESS) && (mapCount > ctx->bufSz)) {
+    if ((ret == WOLFCOSE_SUCCESS) &&
+        (mapCount > (size_t)WOLFCOSE_MAX_MAP_ITEMS)) {
         ret = WOLFCOSE_E_CBOR_MALFORMED;
     }
 
