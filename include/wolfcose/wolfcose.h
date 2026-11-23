@@ -1672,7 +1672,7 @@ WOLFCOSE_API int wc_CoseEncrypt_Encrypt(const WOLFCOSE_RECIPIENT* recipients,
  * Decrypts using the key from the specified recipient entry. Every non-HPKE
  * on-wire recipient must declare its key-management algorithm, all top-level
  * sibling recipients must use an RFC-compatible key-distribution mode, and a
- * direct recipient's ciphertext item must be an empty bstr or null. Selecting
+ * direct recipient's ciphertext item must be an empty bstr. Selecting
  * a recipient that contains nested recipients is unsupported. An HPKE-0-KE
  * recipient may omit its algorithm when recipient->algId pins HPKE-0-KE. An
  * unprotected body algorithm is accepted when a direct key pins it or an
@@ -1751,7 +1751,7 @@ WOLFCOSE_API int wc_CoseMac_Create(const WOLFCOSE_RECIPIENT* recipients,
  * Verifies using the key from the specified recipient entry.
  * Every on-wire recipient must declare a direct key-distribution algorithm,
  * all top-level sibling recipients must use direct mode, and the recipient
- * ciphertext item must be an empty bstr or null. Selecting a recipient that
+ * ciphertext item must be an empty bstr. Selecting a recipient that
  * contains nested recipients is unsupported. An unprotected body algorithm is
  * accepted only when recipient->key->alg pins the same value.
  *
