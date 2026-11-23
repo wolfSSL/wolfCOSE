@@ -836,12 +836,13 @@ int wc_CoseKey_Encode_ex(const WOLFCOSE_KEY* key, uint8_t* out, size_t outSz,
                             size_t dOff;
                             size_t scrOff;
                             size_t needed;
+                            halfSz = ((word32)rsaEncSz + 1u) / 2u;
                             ctx.idx += 3u;
                             dOff = ctx.idx;
                             /* After d: scratch for e2+n2+p+q */
                             scrOff = dOff + (size_t)rsaEncSz;
                             needed = scrOff + 8u + (size_t)rsaEncSz +
-                                     (size_t)rsaEncSz; /* e2+n2+p+q */
+                                     (2u * (size_t)halfSz);
                             if (needed > ctx.bufSz) {
                                 ret = WOLFCOSE_E_BUFFER_TOO_SMALL;
                             }
@@ -849,8 +850,8 @@ int wc_CoseKey_Encode_ex(const WOLFCOSE_KEY* key, uint8_t* out, size_t outSz,
                                 dSz = (word32)rsaEncSz;
                                 eSz2 = 8;
                                 nSz2 = (word32)rsaEncSz;
-                                pSz = (word32)((word32)rsaEncSz / 2u);
-                                qSz = (word32)((word32)rsaEncSz / 2u);
+                                pSz = halfSz;
+                                qSz = halfSz;
                                 INJECT_FAILURE(WOLF_FAIL_RSA_EXPORT_KEY, -1,
                                     ret = wc_RsaExportKey(
                                         rsaKey,
@@ -891,15 +892,6 @@ int wc_CoseKey_Encode_ex(const WOLFCOSE_KEY* key, uint8_t* out, size_t outSz,
                 }
             }
             /* -4 p, -5 q, -8 qInv: CRT factors so a decoded key can sign. */
-            if ((ret == WOLFCOSE_SUCCESS) && (rsaPriv != 0)) {
-                int modSz = wc_RsaEncryptSize(rsaKey);
-                if (modSz <= 0) {
-                    ret = WOLFCOSE_E_CRYPTO;
-                }
-                else {
-                    halfSz = ((word32)modSz + 1u) / 2u;
-                }
-            }
             if ((ret == WOLFCOSE_SUCCESS) && (rsaPriv != 0)) {
                 ret = wolfCose_EncodeRsaMp(&ctx, WOLFCOSE_KEY_LABEL_RSA_P,
                     &rsaKey->p, halfSz);
