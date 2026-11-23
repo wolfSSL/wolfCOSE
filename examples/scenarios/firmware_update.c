@@ -197,6 +197,10 @@ static int device_verify_firmware(WOLFCOSE_KEY* oemPubKey,
         printf("  FIRMWARE REJECTED - possible tampering\n");
         return ret;
     }
+    if ((hdr.flags & WOLFCOSE_HDR_FLAG_DETACHED) == 0u) {
+        printf("  FIRMWARE REJECTED - manifest must use a detached payload\n");
+        return WOLFCOSE_E_DETACHED_PAYLOAD;
+    }
 
     printf("  SUCCESS: Signature verified\n");
     printf("  Algorithm: %d\n", hdr.alg);
@@ -242,6 +246,57 @@ static int device_reject_tampered(WOLFCOSE_KEY* oemPubKey,
     }
 
     printf("  SUCCESS: Tampered firmware correctly rejected\n");
+    return 0;
+}
+
+static int oem_sign_attached(WOLFCOSE_KEY* signingKey, int32_t alg,
+                             const uint8_t* firmware, size_t firmwareSz,
+                             uint8_t* manifest, size_t manifestSz,
+                             size_t* manifestLen, WC_RNG* rng)
+{
+    uint8_t scratch[8192];
+
+    return wc_CoseSign1_Sign(signingKey, alg, NULL, 0,
+        firmware, firmwareSz,  /* Attached payload */
+        NULL, 0, NULL, 0,
+        scratch, sizeof(scratch),
+        manifest, manifestSz, manifestLen, rng);
+}
+
+/* ----- Step 5: A manifest carrying its own payload must be rejected ----- */
+static int device_reject_attached(WOLFCOSE_KEY* signingKey, int32_t alg,
+                                   const uint8_t* firmware, size_t firmwareSz,
+                                   uint8_t* manifest, size_t manifestSz,
+                                   WC_RNG* rng)
+{
+    int ret;
+    size_t manifestLen = 0;
+
+    printf("[DEVICE] Testing attached manifest rejection...\n");
+
+    ret = oem_sign_attached(signingKey, alg, firmware, firmwareSz,
+        manifest, manifestSz, &manifestLen, rng);
+    if (ret != 0) {
+        printf("  ERROR: wc_CoseSign1_Sign failed: %d\n", ret);
+        return ret;
+    }
+
+    /* The verifier refuses a detached payload for a manifest with its own. */
+    ret = device_verify_firmware(signingKey, manifest, manifestLen,
+        firmware, firmwareSz);
+    if (ret != WOLFCOSE_E_INVALID_ARG) {
+        printf("  ERROR: Attached manifest returned %d\n", ret);
+        return -101;
+    }
+
+    /* A validly signed attached manifest still fails the detached policy. */
+    ret = device_verify_firmware(signingKey, manifest, manifestLen, NULL, 0);
+    if (ret != WOLFCOSE_E_DETACHED_PAYLOAD) {
+        printf("  ERROR: Attached manifest policy returned %d\n", ret);
+        return -102;
+    }
+
+    printf("  SUCCESS: Attached manifest correctly rejected\n");
     return 0;
 }
 
@@ -353,6 +408,13 @@ int main(void)
         ret = device_reject_tampered(&signingKey,
             manifest, manifestLen,
             g_firmwareBinary, sizeof(g_firmwareBinary));
+    }
+
+    if (ret == 0) {
+        printf("\n");
+        ret = device_reject_attached(&signingKey, alg,
+            g_firmwareBinary, sizeof(g_firmwareBinary),
+            manifest, sizeof(manifest), &rng);
     }
 
     if (ret == 0) {
