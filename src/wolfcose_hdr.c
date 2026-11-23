@@ -782,16 +782,16 @@ int wolfCose_DecodeUnprotectedHdr(WOLFCOSE_CBOR_CTX* ctx, WOLFCOSE_HDR* hdr,
 
 #if defined(WOLFCOSE_SIGN_VERIFY) || defined(WOLFCOSE_ENCRYPT_DECRYPT) || \
     defined(WOLFCOSE_MAC_VERIFY) || defined(WOLFCOSE_COUNTERSIGN)
-/* Decode only the algorithm from an unselected header map. Other labels and
- * values are intentionally left to the application that selected the entry. */
-static int wolfCose_DecodeSkippedHdrAlg(WOLFCOSE_CBOR_CTX* ctx,
+/* Validate an unselected header map and read the algorithm when requested.
+ * Header values that are only used on selection remain opaque. */
+static int wolfCose_DecodeSkippedHdr(WOLFCOSE_CBOR_CTX* ctx,
     int32_t* alg, int* algFound, int* hpkeEkFound)
 {
     int ret;
     size_t mapCount = 0u;
     size_t i;
 
-    if ((ctx == NULL) || (alg == NULL) || (algFound == NULL)) {
+    if ((ctx == NULL) || (algFound == NULL)) {
         ret = WOLFCOSE_E_INVALID_ARG;
     }
     else {
@@ -813,7 +813,7 @@ static int wolfCose_DecodeSkippedHdrAlg(WOLFCOSE_CBOR_CTX* ctx,
         WOLFCOSE_CBOR_LABEL label;
 
         ret = wc_CBOR_DecodeLabel(ctx, &label);
-        if ((ret == WOLFCOSE_SUCCESS) &&
+        if ((ret == WOLFCOSE_SUCCESS) && (alg != NULL) &&
             (wc_CBOR_LabelIsInt(&label, WOLFCOSE_HDR_ALG) != 0)) {
             if (*algFound != 0) {
                 ret = WOLFCOSE_E_CBOR_MALFORMED;
@@ -902,29 +902,20 @@ static int wolfCose_DecodeSkippedHeaderEntry(WOLFCOSE_CBOR_CTX* ctx,
     if (ret == WOLFCOSE_SUCCESS) {
         ret = wc_CBOR_DecodeBstr(ctx, &protectedData, &protectedLen);
     }
-    if ((ret == WOLFCOSE_SUCCESS) && (alg != NULL) &&
-        (protectedLen > 0u)) {
+    if ((ret == WOLFCOSE_SUCCESS) && (protectedLen > 0u)) {
         WOLFCOSE_CBOR_CTX protectedCtx;
 
         (void)XMEMSET(&protectedCtx, 0, sizeof(protectedCtx));
         protectedCtx.cbuf = protectedData;
         protectedCtx.bufSz = protectedLen;
-        ret = wolfCose_DecodeSkippedHdrAlg(&protectedCtx, alg, &algFound,
-                                           NULL);
+        ret = wolfCose_DecodeSkippedHdr(&protectedCtx, alg, &algFound, NULL);
         if ((ret == WOLFCOSE_SUCCESS) &&
             (protectedCtx.idx != protectedCtx.bufSz)) {
             ret = WOLFCOSE_E_CBOR_MALFORMED;
         }
     }
-    if ((ret == WOLFCOSE_SUCCESS) && (alg != NULL)) {
-        ret = wolfCose_DecodeSkippedHdrAlg(ctx, alg, &algFound,
-                                           hpkeEkFound);
-    }
-    else if (ret == WOLFCOSE_SUCCESS) {
-        ret = wc_CBOR_Skip(ctx);
-    }
-    else {
-        /* No action required */
+    if (ret == WOLFCOSE_SUCCESS) {
+        ret = wolfCose_DecodeSkippedHdr(ctx, alg, &algFound, hpkeEkFound);
     }
     /* RFC 9053 Section 6.1 requires an empty protected header bucket for
      * Direct recipients. */

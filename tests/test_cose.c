@@ -29452,6 +29452,20 @@ static void test_skipped_signature_headers(void)
                 "skipped signature ignores header policy errors");
     TEST_ASSERT(ctx.idx == sizeof(signature),
                 "skipped signature consumes complete entry");
+
+    signature[2] = 0x82u;
+    ctx.idx = 0u;
+    ret = wolfCose_DecodeSkippedSignature(&ctx);
+    TEST_ASSERT(ret == WOLFCOSE_E_CBOR_TYPE,
+                "skipped signature requires a protected header map");
+
+    /* cppcheck-suppress redundantAssignment */
+    signature[2] = 0xA1u;
+    signature[5] = 0x82u;
+    ctx.idx = 0u;
+    ret = wolfCose_DecodeSkippedSignature(&ctx);
+    TEST_ASSERT(ret == WOLFCOSE_E_CBOR_TYPE,
+                "skipped signature requires an unprotected header map");
 }
 #endif /* WOLFCOSE_SIGN_VERIFY */
 
