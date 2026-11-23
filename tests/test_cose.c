@@ -15093,10 +15093,12 @@ static void test_cose_encrypt_a128kw_unprotected_alg(void)
         0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F
     };
     const uint8_t payload[] = "A128KW unprotected algorithm";
+    /* bstr wrapping the non-empty map {4: h''} */
+    const uint8_t kidProtected[] = { 0x43u, 0xA1u, 0x04u, 0x40u };
     uint8_t iv[12] = {0};
     uint8_t scratch[256];
     uint8_t out[512];
-    uint8_t malformed[513];
+    uint8_t malformed[516];
     uint8_t plaintext[128];
     size_t outLen = 0u;
     size_t plaintextLen = 0u;
@@ -15217,6 +15219,26 @@ static void test_cose_encrypt_a128kw_unprotected_alg(void)
         plaintextLen = 0u;
         ret = wc_CoseEncrypt_Decrypt(&recipient, 0u,
             malformed, outLen + 1u,
+            NULL, 0u, NULL, 0u,
+            scratch, sizeof(scratch), &hdr,
+            plaintext, sizeof(plaintext), &plaintextLen);
+        TEST_ASSERT((ret == 0) &&
+                    (plaintextLen == (sizeof(payload) - 1u)) &&
+                    (XMEMCMP(plaintext, payload, plaintextLen) == 0),
+                    "a128kw accepts empty protected map encoding");
+    }
+    if ((protectedOffset < outLen) &&
+        ((outLen + sizeof(kidProtected)) <= sizeof(malformed)) &&
+        (out[protectedOffset] == 0x40u)) {
+        (void)XMEMCPY(malformed, out, protectedOffset);
+        (void)XMEMCPY(&malformed[protectedOffset], kidProtected,
+            sizeof(kidProtected));
+        (void)XMEMCPY(&malformed[protectedOffset + sizeof(kidProtected)],
+            &out[protectedOffset + 1u],
+            outLen - protectedOffset - 1u);
+        plaintextLen = 0u;
+        ret = wc_CoseEncrypt_Decrypt(&recipient, 0u,
+            malformed, outLen + sizeof(kidProtected) - 1u,
             NULL, 0u, NULL, 0u,
             scratch, sizeof(scratch), &hdr,
             plaintext, sizeof(plaintext), &plaintextLen);

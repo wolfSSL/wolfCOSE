@@ -1247,11 +1247,13 @@ int wc_CoseEncrypt_Decrypt(const WOLFCOSE_RECIPIENT* recipient,
     }
 
 #if defined(WOLFCOSE_KEY_WRAP)
-    /* RFC 9053 Section 6.2.1 requires an empty protected header bucket for
-     * AES Key Wrap recipients. */
+    /* RFC 9053 Section 6.2.1 requires an empty bucket; RFC 9052 Section 3
+     * makes h'' and h'a0' both valid encodings of it. */
     if ((ret == WOLFCOSE_SUCCESS) &&
         (wolfCose_IsKeyWrapAlg(recipientAlgId) != 0) &&
-        (recipientProtectedLen != 0u)) {
+        (recipientProtectedLen != 0u) &&
+        ((recipientProtectedLen != 1u) ||
+         (recipientProtectedData[0] != 0xA0u))) {
         ret = WOLFCOSE_E_COSE_BAD_HDR;
     }
 #endif
