@@ -7161,6 +7161,12 @@ static void test_cose_key_decode_private_only(void)
                     "ec2 private-only {kty,crv,d} accepted");
         TEST_ASSERT(key2.hasPrivate == 1, "ec2 private-only has private");
 
+        ret = wc_CoseKey_SetEcc(&key2, WOLFCOSE_CRV_P256, &eccKey2);
+        TEST_ASSERT(ret == WOLFCOSE_SUCCESS,
+                    "ec2 private-only reattaches");
+        TEST_ASSERT(key2.hasPrivate == 1u,
+                    "ec2 private-only attachment has private material");
+
         /* Imported scalar must sign; original full key must verify it. */
         ret = wc_ecc_sign_hash(hash, sizeof(hash), sig, &sigLen, &rng,
                                &eccKey2);

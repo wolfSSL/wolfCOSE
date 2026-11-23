@@ -102,7 +102,8 @@ int wc_CoseKey_SetEcc(WOLFCOSE_KEY* key, int32_t crv, ecc_key* eccKey)
 #endif
         /* Check if private key is present */
         key->hasPrivate = ((wc_ecc_size(eccKey) > 0) &&
-                           (eccKey->type == ECC_PRIVATEKEY)) ? 1u : 0u;
+                           ((eccKey->type == ECC_PRIVATEKEY) ||
+                            (eccKey->type == ECC_PRIVATEKEY_ONLY))) ? 1u : 0u;
         ret = WOLFCOSE_SUCCESS;
     }
     return ret;
