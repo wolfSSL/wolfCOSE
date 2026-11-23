@@ -199,9 +199,7 @@ int wc_CoseMac_Create(const WOLFCOSE_RECIPIENT* recipients,
     /* Compute MAC: dispatch by algorithm class. */
 #ifdef WOLFCOSE_HAVE_HMAC
     if ((ret == WOLFCOSE_SUCCESS) && (wolfCose_IsHmacAlg(macAlgId) != 0)) {
-        if (ret == WOLFCOSE_SUCCESS) {
-            ret = wolfCose_HmacType(macAlgId, &hashType);
-        }
+        ret = wolfCose_HmacType(macAlgId, &hashType);
         if (ret == WOLFCOSE_SUCCESS) {
             int hmacRet = wc_HmacInit(&hmac, NULL, INVALID_DEVID);
             if (hmacRet != 0) {
@@ -682,9 +680,7 @@ int wc_CoseMac_Verify(const WOLFCOSE_RECIPIENT* recipient,
     /* Compute MAC: dispatch by algorithm class. */
 #ifdef WOLFCOSE_HAVE_HMAC
     if ((ret == WOLFCOSE_SUCCESS) && (wolfCose_IsHmacAlg(alg) != 0)) {
-        if (ret == WOLFCOSE_SUCCESS) {
-            ret = wolfCose_HmacType(alg, &hashType);
-        }
+        ret = wolfCose_HmacType(alg, &hashType);
         if (ret == WOLFCOSE_SUCCESS) {
             int hmacRet = wc_HmacInit(&hmac, NULL, INVALID_DEVID);
             if (hmacRet != 0) {

@@ -91,6 +91,49 @@ static int wolfCose_ValidateRecipientKeyAlg(const WOLFCOSE_KEY* key,
 }
 
 #if defined(WOLFCOSE_ENCRYPT_ENCRYPT)
+/* Encode the unprotected header map of a direct or key-wrap recipient. */
+static int wolfCose_EncodeRecipientHdr(WOLFCOSE_CBOR_CTX* ctx,
+    const WOLFCOSE_RECIPIENT* recipient)
+{
+    int ret;
+    size_t mapEntries = 0u;
+    int emitAlg = 0;
+
+    if (recipient->algId == WOLFCOSE_ALG_DIRECT) {
+        emitAlg = 1;
+    }
+#if defined(WOLFCOSE_KEY_WRAP)
+    else if (wolfCose_IsKeyWrapAlg(recipient->algId) != 0) {
+        emitAlg = 1;
+    }
+#endif
+    else {
+        /* No action required */
+    }
+    if (emitAlg != 0) {
+        mapEntries++;
+    }
+    if ((recipient->kid != NULL) && (recipient->kidLen > 0u)) {
+        mapEntries++;
+    }
+    ret = wc_CBOR_EncodeMapStart(ctx, mapEntries);
+    if ((ret == WOLFCOSE_SUCCESS) && (emitAlg != 0)) {
+        ret = wc_CBOR_EncodeInt(ctx, WOLFCOSE_HDR_ALG);
+        if (ret == WOLFCOSE_SUCCESS) {
+            ret = wc_CBOR_EncodeInt(ctx, recipient->algId);
+        }
+    }
+    if ((ret == WOLFCOSE_SUCCESS) && (recipient->kid != NULL) &&
+        (recipient->kidLen > 0u)) {
+        ret = wc_CBOR_EncodeInt(ctx, WOLFCOSE_HDR_KID);
+        if (ret == WOLFCOSE_SUCCESS) {
+            ret = wc_CBOR_EncodeBstr(ctx, recipient->kid, recipient->kidLen);
+        }
+    }
+
+    return ret;
+}
+
 /**
  * wc_CoseEncrypt_Encrypt - Create a COSE_Encrypt message (RFC 9052 Section 5.1)
  *
@@ -648,48 +691,7 @@ int wc_CoseEncrypt_Encrypt(const WOLFCOSE_RECIPIENT* recipients,
             }
             else
 #endif
-            if (ret == WOLFCOSE_SUCCESS) {
-                size_t mapEntries = 0u;
-                int emitAlg = 0;
-
-                if (recipients[i].algId == WOLFCOSE_ALG_DIRECT) {
-                    emitAlg = 1;
-                }
-#if defined(WOLFCOSE_KEY_WRAP)
-                else if (wolfCose_IsKeyWrapAlg(recipients[i].algId) != 0) {
-                    emitAlg = 1;
-                }
-#endif
-                else {
-                    /* No action required */
-                }
-                if (emitAlg != 0) {
-                    mapEntries++;
-                }
-                if ((recipients[i].kid != NULL) &&
-                    (recipients[i].kidLen > 0u)) {
-                    mapEntries++;
-                }
-                ret = wc_CBOR_EncodeMapStart(&ctx, mapEntries);
-                if ((ret == WOLFCOSE_SUCCESS) && (emitAlg != 0)) {
-                    ret = wc_CBOR_EncodeInt(&ctx, WOLFCOSE_HDR_ALG);
-                    if (ret == WOLFCOSE_SUCCESS) {
-                        ret = wc_CBOR_EncodeInt(&ctx, recipients[i].algId);
-                    }
-                }
-                if ((ret == WOLFCOSE_SUCCESS) &&
-                    (recipients[i].kid != NULL) &&
-                    (recipients[i].kidLen > 0u)) {
-                    ret = wc_CBOR_EncodeInt(&ctx, WOLFCOSE_HDR_KID);
-                    if (ret == WOLFCOSE_SUCCESS) {
-                        ret = wc_CBOR_EncodeBstr(&ctx, recipients[i].kid,
-                                                recipients[i].kidLen);
-                    }
-                }
-            }
-            else {
-                /* Encoding stopped after an earlier error. */
-            }
+            ret = wolfCose_EncodeRecipientHdr(&ctx, &recipients[i]);
         }
 
         /* [2] wrapped CEK. Direct and ECDH-ES use an empty bstr; key wrap and

@@ -684,9 +684,7 @@ int wc_CoseSign_Sign(const WOLFCOSE_SIGNATURE* signers, size_t signerCount,
              (signer->algId == WOLFCOSE_ALG_ML_DSA_87))) {
             size_t expectedSigSz = 0;
             /* RFC 9964: AKP key whose level matches the algorithm. */
-            if (ret == WOLFCOSE_SUCCESS) {
-                ret = wolfCose_MlDsaCheckKey(signerKey, signer->algId);
-            }
+            ret = wolfCose_MlDsaCheckKey(signerKey, signer->algId);
             if (ret == WOLFCOSE_SUCCESS) {
                 ret = wolfCose_SigSize(signer->algId, &expectedSigSz);
             }
@@ -1219,9 +1217,7 @@ int wc_CoseSign_Verify(const WOLFCOSE_KEY* verifyKey,
         wc_MlDsaKey* mldsaKey = NULL;
         int verified = 0;
         /* RFC 9964: AKP key whose level matches the algorithm. */
-        if (ret == WOLFCOSE_SUCCESS) {
-            ret = wolfCose_MlDsaCheckKey(verifyKey, alg);
-        }
+        ret = wolfCose_MlDsaCheckKey(verifyKey, alg);
         if (ret == WOLFCOSE_SUCCESS) {
             mldsaKey = verifyKey->key.mldsa;
             ret = wc_MlDsaKey_VerifyCtx(
