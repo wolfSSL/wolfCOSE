@@ -709,6 +709,7 @@ static int wolfCose_EatPsaMapHasPriorLabel(const uint8_t* map, size_t mapSz,
 {
     int ret;
     WOLFCOSE_CBOR_CTX scan;
+    WOLFCOSE_EAT_PSA_LABEL prior;
     size_t count = 0u;
     size_t i;
 
@@ -723,18 +724,19 @@ static int wolfCose_EatPsaMapHasPriorLabel(const uint8_t* map, size_t mapSz,
     if (ret == WOLFCOSE_SUCCESS) {
         ret = WOLFCOSE_EAT_PSA_DECODE_MAP(&scan, &count);
     }
-    for (i = 0u; (ret == WOLFCOSE_SUCCESS) && (i < count) &&
-         (scan.idx < before); i++) {
-        WOLFCOSE_EAT_PSA_LABEL prior;
-
-        ret = wolfCose_EatPsaDecodeLabel(&scan, &prior);
-        if ((ret == WOLFCOSE_SUCCESS) &&
-            (wolfCose_EatPsaLabelsEqual(&prior, label) != 0)) {
-            *duplicate = 1;
-            break;
-        }
-        if (ret == WOLFCOSE_SUCCESS) {
-            ret = WOLFCOSE_EAT_PSA_SKIP(&scan);
+    for (i = 0u; (ret == WOLFCOSE_SUCCESS) && (i < count); i++) {
+        if ((*duplicate == 0) && (scan.idx < before)) {
+            ret = wolfCose_EatPsaDecodeLabel(&scan, &prior);
+            if ((ret == WOLFCOSE_SUCCESS) &&
+                (wolfCose_EatPsaLabelsEqual(&prior, label) != 0)) {
+                *duplicate = 1;
+            }
+            else if (ret == WOLFCOSE_SUCCESS) {
+                ret = WOLFCOSE_EAT_PSA_SKIP(&scan);
+            }
+            else {
+                /* Decode failure is returned below. */
+            }
         }
     }
     if ((ret == WOLFCOSE_SUCCESS) && (*duplicate == 0) &&
