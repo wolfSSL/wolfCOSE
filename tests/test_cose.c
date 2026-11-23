@@ -19945,8 +19945,8 @@ static void test_cose_sign_dup_signer_unprot_hdr(void)
         ret = wc_CoseSign_Verify(&key, 0, unselectedMsg,
             sizeof(unselectedMsg), NULL, 0, NULL, 0,
             scratch, sizeof(scratch), &hdr, &payload, &payloadLen);
-        TEST_ASSERT(ret == WOLFCOSE_E_COSE_SIG_FAIL,
-                    "dup label in unselected signer skipped");
+        TEST_ASSERT(ret == WOLFCOSE_E_CBOR_MALFORMED,
+                    "dup label in unselected signer rejected");
     }
 
     if (eccInited != 0) { (void)wc_ecc_free(&eccKey); }
@@ -20032,8 +20032,8 @@ static void test_cose_mac_dup_recipient_unprot_hdr(void)
     ret = wc_CoseMac_Verify(&recipient, 0, unselectedMsg,
         sizeof(unselectedMsg), NULL, 0, NULL, 0,
         scratch, sizeof(scratch), &hdr, &payload, &payloadLen);
-    TEST_ASSERT(ret == WOLFCOSE_E_MAC_FAIL,
-                "dup label in unselected recipient skipped (mac)");
+    TEST_ASSERT(ret == WOLFCOSE_E_CBOR_MALFORMED,
+                "dup label in unselected recipient rejected (mac)");
 
     ret = wc_CoseMac_Verify(&recipient, 1, nestedSiblings,
         sizeof(nestedSiblings), NULL, 0, NULL, 0,
@@ -20208,8 +20208,8 @@ static void test_cose_encrypt_dup_recipient_unprot_hdr(void)
         sizeof(unselectedMsg), NULL, 0, NULL, 0,
         scratch, sizeof(scratch), &hdr,
         plaintext, sizeof(plaintext), &plaintextLen);
-    TEST_ASSERT(ret == WOLFCOSE_E_COSE_DECRYPT_FAIL,
-                "dup label in unselected recipient skipped (encrypt)");
+    TEST_ASSERT(ret == WOLFCOSE_E_CBOR_MALFORMED,
+                "dup label in unselected recipient rejected (encrypt)");
 
     ret = wc_CoseEncrypt_Decrypt(&recipient, 1, nestedSiblings,
         sizeof(nestedSiblings), NULL, 0, NULL, 0,
@@ -29420,6 +29420,20 @@ static void test_skipped_recipient_tstr_alg(void)
         0xA0u,
         0xF6u
     };
+    /* COSE_recipient [h'', {4: h'', 4: h''}, h'']. */
+    uint8_t dupUnprotected[] = {
+        0x83u,
+        0x40u,
+        0xA2u, 0x04u, 0x40u, 0x04u, 0x40u,
+        0x40u
+    };
+    /* COSE_recipient [<<{4: h'', 4: h''}>>, {}, h'']. */
+    uint8_t dupProtected[] = {
+        0x83u,
+        0x45u, 0xA2u, 0x04u, 0x40u, 0x04u, 0x40u,
+        0xA0u,
+        0x40u
+    };
 
     TEST_LOG("  [Skipped recipient with tstr alg]\n");
 
@@ -29451,6 +29465,20 @@ static void test_skipped_recipient_tstr_alg(void)
                 "skipped null recipient consumed");
     TEST_ASSERT(alg == WOLFCOSE_ALG_ECDH_ES_HKDF_256,
                 "skipped null recipient decodes alg");
+
+    (void)XMEMSET(&ctx, 0, sizeof(ctx));
+    ctx.cbuf = dupUnprotected;
+    ctx.bufSz = sizeof(dupUnprotected);
+    ret = wolfCose_DecodeSkippedRecipient(&ctx, &alg);
+    TEST_ASSERT(ret == WOLFCOSE_E_CBOR_MALFORMED,
+                "skipped recipient unprotected labels are unique");
+
+    (void)XMEMSET(&ctx, 0, sizeof(ctx));
+    ctx.cbuf = dupProtected;
+    ctx.bufSz = sizeof(dupProtected);
+    ret = wolfCose_DecodeSkippedRecipient(&ctx, &alg);
+    TEST_ASSERT(ret == WOLFCOSE_E_CBOR_MALFORMED,
+                "skipped recipient protected labels are unique");
 
 #if (WOLFCOSE_MAX_MAP_ITEMS + 1u) < 24u
     wide[wideLen++] = 0x83u;

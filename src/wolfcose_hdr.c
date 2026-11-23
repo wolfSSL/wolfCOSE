@@ -791,7 +791,9 @@ static int wolfCose_DecodeSkippedHdr(WOLFCOSE_CBOR_CTX* ctx,
     int ret;
     size_t mapCount = 0u;
     size_t i;
+    WOLFCOSE_HDR_STATE mapState;
 
+    wolfCose_HdrStateInit(&mapState);
     if ((ctx == NULL) || (algFound == NULL)) {
         ret = WOLFCOSE_E_INVALID_ARG;
     }
@@ -812,8 +814,16 @@ static int wolfCose_DecodeSkippedHdr(WOLFCOSE_CBOR_CTX* ctx,
 
     for (i = 0u; (ret == WOLFCOSE_SUCCESS) && (i < mapCount); i++) {
         WOLFCOSE_CBOR_LABEL label;
+        const uint8_t* encodedLabel = NULL;
 
+        if ((ctx->cbuf != NULL) && (ctx->idx < ctx->bufSz)) {
+            encodedLabel = &ctx->cbuf[ctx->idx];
+        }
         ret = wc_CBOR_DecodeLabel(ctx, &label);
+        if (ret == WOLFCOSE_SUCCESS) {
+            ret = wolfCose_HdrStateCheckAndAddLabel(&mapState, &label,
+                encodedLabel);
+        }
         if ((ret == WOLFCOSE_SUCCESS) && (alg != NULL) &&
             (wc_CBOR_LabelIsInt(&label, WOLFCOSE_HDR_ALG) != 0)) {
             if (*algFound != 0) {
