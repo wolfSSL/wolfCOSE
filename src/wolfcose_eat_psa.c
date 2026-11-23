@@ -863,11 +863,14 @@ static int wolfCose_EatPsaDecodeComponents(WOLFCOSE_CBOR_CTX* ctx,
     size_t i;
     size_t count = 0u;
     size_t startIdx = 0u;
-    const uint8_t* start;
+    const uint8_t* start = NULL;
     WOLFCOSE_EAT_PSA_COMPONENT component;
 
-    if ((ctx == NULL) || (token == NULL) || (ctx->idx >= ctx->bufSz)) {
+    if ((ctx == NULL) || (token == NULL)) {
         ret = WOLFCOSE_E_INVALID_ARG;
+    }
+    else if (ctx->idx >= ctx->bufSz) {
+        ret = WOLFCOSE_E_CBOR_MALFORMED;
     }
     else {
         startIdx = ctx->idx;

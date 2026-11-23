@@ -1881,6 +1881,10 @@ static void test_eat_psa_claim_rejections(WOLFCOSE_KEY* key, WC_RNG* rng,
     static WOLFCOSE_EAT_PSA_COMPONENT overComponents[
         WOLFCOSE_EAT_PSA_MAX_COMPONENTS + 1u];
     static uint8_t oversizedScratch[4096];
+    /* {2399: } with the software-components value missing */
+    static const uint8_t truncatedComponents[] = {
+        0xA1u, 0x19u, 0x09u, 0x5Fu
+    };
     WOLFCOSE_EAT_PSA_CLAIMS caseClaims;
     WOLFCOSE_EAT_PSA_COMPONENT caseComponent;
     WOLFCOSE_EAT_PSA_TOKEN token;
@@ -2052,6 +2056,17 @@ static void test_eat_psa_claim_rejections(WOLFCOSE_KEY* key, WC_RNG* rng,
     TEST_ASSERT(testRet == WOLFCOSE_E_CBOR_MALFORMED &&
                 test_eat_psa_token_is_zero(&token) != 0,
         "reject signed invalid UTF-8 claim and clear output");
+
+    testRet = test_eat_psa_sign1_payload(key, rng, truncatedComponents,
+        sizeof(truncatedComponents), scratch, scratchSz, invalidUtf8Token,
+        sizeof(invalidUtf8Token), &invalidUtf8TokenLen);
+    if (testRet == WOLFCOSE_SUCCESS) {
+        testRet = wc_CoseEatPsaToken_Verify(key, invalidUtf8Token,
+            invalidUtf8TokenLen, kNonce, sizeof(kNonce), scratch, scratchSz,
+            &token);
+    }
+    TEST_ASSERT(testRet == WOLFCOSE_E_CBOR_MALFORMED,
+        "reject signed claims ending before the components value");
 
     (void)XMEMSET(&token, 0xA5, sizeof(token));
     ret = test_eat_psa_verify_raw_current_ex(key, rng, claims,
