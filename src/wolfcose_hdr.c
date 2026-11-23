@@ -669,10 +669,11 @@ static int wolfCose_DecodeUnprotectedHdrInternal(WOLFCOSE_CBOR_CTX* ctx,
                      (wc_CBOR_LabelIsInt(&label,
                          WOLFCOSE_HDR_HPKE_EK) != 0)) {
                 if (hpkeHdr == NULL) {
-                    ret = wc_CBOR_Skip(ctx);
+                    ret = wolfCose_CBOR_Skip_ex(ctx, decodeFlags);
                 }
                 else {
-                    ret = wc_CBOR_DecodeBstr(ctx, &bstrData, &bstrLen);
+                    ret = wolfCose_CBOR_DecodeBstr_ex(ctx, &bstrData,
+                        &bstrLen, decodeFlags);
                     if (ret == WOLFCOSE_SUCCESS) {
                         hpkeHdr->ek = bstrData;
                         hpkeHdr->ekLen = bstrLen;

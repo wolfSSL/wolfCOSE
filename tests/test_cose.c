@@ -21020,6 +21020,35 @@ static void test_cose_cross_bucket_dup(void)
                 "DecodeUnprotectedHdr rejects cross-bucket dup");
 }
 
+#if defined(WOLFCOSE_HAVE_HPKE_0) && defined(WOLFCOSE_EAT_PSA_VERIFY)
+static void test_cose_tolerant_hpke_ek(void)
+{
+    int ret;
+    WOLFCOSE_HDR hdr;
+    WOLFCOSE_HDR_STATE hdrState;
+    WOLFCOSE_CBOR_CTX ctx = { 0 };
+    /* {-4: h'AA'} with the bstr length encoded non-preferred */
+    uint8_t unprotEk[] = {0xA1u, 0x23u, 0x58u, 0x01u, 0xAAu};
+
+    TEST_LOG("  [Header: tolerant HPKE ek decode]\n");
+    XMEMSET(&hdr, 0, sizeof(hdr));
+    wolfCose_HdrStateInit(&hdrState);
+    ctx.cbuf = unprotEk;
+    ctx.bufSz = sizeof(unprotEk);
+    ret = wolfCose_DecodeUnprotectedHdr(&ctx, &hdr, &hdrState);
+    TEST_ASSERT(ret == WOLFCOSE_E_CBOR_MALFORMED,
+                "strict unprotected header rejects non-preferred ek");
+
+    XMEMSET(&hdr, 0, sizeof(hdr));
+    wolfCose_HdrStateInit(&hdrState);
+    ctx.idx = 0u;
+    ret = wolfCose_DecodeUnprotectedHdr_ex(&ctx, &hdr, &hdrState,
+        WOLFCOSE_COSE_DECODE_ALLOW_NONPREFERRED);
+    TEST_ASSERT((ret == WOLFCOSE_SUCCESS) && (ctx.idx == sizeof(unprotEk)),
+                "tolerant unprotected header accepts non-preferred ek");
+}
+#endif
+
 static void test_cose_crit_in_unprotected(void)
 {
     int ret;
@@ -30963,6 +30992,9 @@ int test_cose(void)
     test_cose_protected_hdr_dup_large_label();
     test_cose_protected_hdr_crit();
     test_cose_cross_bucket_dup();
+#if defined(WOLFCOSE_HAVE_HPKE_0) && defined(WOLFCOSE_EAT_PSA_VERIFY)
+    test_cose_tolerant_hpke_ek();
+#endif
     test_cose_crit_in_unprotected();
     test_cose_iv_partial_iv();
 #if defined(WOLFCOSE_HAVE_ES256) && defined(WOLFCOSE_SIGN1_SIGN)

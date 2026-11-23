@@ -95,6 +95,24 @@ jobs:
         export WOLFSSL_DIR="$HOME/wolfssl-install"
         make c99-hpke-check WOLFSSL_INC="$WOLFSSL_DIR/include"
 
+    - name: Run experimental HPKE unit tests with PSA/EAT
+      run: |
+        export WOLFSSL_DIR="$HOME/wolfssl-install"
+        export LD_LIBRARY_PATH="$WOLFSSL_DIR/lib"
+        HPKE_FLAGS="-DWOLFCOSE_EXPERIMENTAL \
+          -DWOLFCOSE_ENABLE_HPKE_0_ENCRYPT \
+          -DWOLFCOSE_ENABLE_HPKE_0_DECRYPT \
+          -DWOLFCOSE_ENABLE_HPKE_0_KE_ENCRYPT \
+          -DWOLFCOSE_ENABLE_HPKE_0_KE_DECRYPT"
+        WOLFCOSE_CFLAGS="-std=c99 -DHAVE_ANONYMOUS_INLINE_AGGREGATES=1 \
+          -Og -g -fsanitize=address -fno-omit-frame-pointer \
+          -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wvla \
+          -Werror=vla -DHAVE_ECC_KOBLITZ -I./include \
+          -I$WOLFSSL_DIR/include $HPKE_FLAGS"
+        make clean
+        make eat-psa-test CFLAGS="$WOLFCOSE_CFLAGS" \
+          LDFLAGS="-fsanitize=address -L$WOLFSSL_DIR/lib -lwolfssl"
+
     - name: Run experimental HPKE CLI commands
       run: |
         export WOLFSSL_DIR="$HOME/wolfssl-install"
