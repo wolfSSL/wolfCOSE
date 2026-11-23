@@ -12840,9 +12840,11 @@ static void test_cose_hpke_key_encryption(void)
     int recipientKey2Inited = 0;
     int wrongKeyInited = 0;
     uint8_t out[1024];
+    uint8_t shortOut[1024];
     uint8_t plaintext[128];
     uint8_t scratch[512];
     size_t outLen = 0u;
+    size_t shortLen = 0u;
     size_t plaintextLen = 0u;
     size_t ciphertextLen = 0u;
     size_t i;
@@ -12942,6 +12944,18 @@ static void test_cose_hpke_key_encryption(void)
             NULL, 0u, aad, sizeof(aad) - 1u,
             scratch, sizeof(scratch), out, sizeof(out), &outLen, &rng);
         TEST_ASSERT(ret == WOLFCOSE_SUCCESS, "hpke ke encrypt");
+    }
+    if (ret == WOLFCOSE_SUCCESS) {
+        /* The final element is the last recipient's encrypted CEK. */
+        ret = wc_CoseEncrypt_Encrypt(recipients, 2,
+            WOLFCOSE_ALG_A128GCM, iv, sizeof(iv),
+            payload, sizeof(payload) - 1u,
+            NULL, 0u, aad, sizeof(aad) - 1u,
+            scratch, sizeof(scratch), shortOut, outLen - 1u, &shortLen,
+            &rng);
+        TEST_ASSERT(ret == WOLFCOSE_E_BUFFER_TOO_SMALL,
+                    "hpke ke short output reports buffer too small");
+        ret = WOLFCOSE_SUCCESS;
     }
     if (ret == WOLFCOSE_SUCCESS) {
         recipientKey1.hasPrivate = 1u;

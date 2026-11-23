@@ -704,7 +704,7 @@ int wc_CoseEncrypt_Encrypt(const WOLFCOSE_RECIPIENT* recipients,
                 if ((ret == WOLFCOSE_SUCCESS) &&
                     ((ctx.idx > ctx.bufSz) ||
                      (hpkeCiphertextLen > (ctx.bufSz - ctx.idx)))) {
-                    ret = WOLFCOSE_E_CBOR_OVERFLOW;
+                    ret = WOLFCOSE_E_BUFFER_TOO_SMALL;
                 }
                 if (ret == WOLFCOSE_SUCCESS) {
                     ret = wolfCose_Hpke0Seal(&hpkeSealCtx, recipients[i].key,
