@@ -302,7 +302,7 @@ int wc_CoseMac_Create(const WOLFCOSE_RECIPIENT* recipients,
 
     /* [4] recipients array */
     if (ret == WOLFCOSE_SUCCESS) {
-        ret = wc_CBOR_EncodeArrayStart(&ctx, (uint64_t)recipientCount);
+        ret = wc_CBOR_EncodeArrayStart(&ctx, recipientCount);
     }
 
     /* Encode each recipient */
