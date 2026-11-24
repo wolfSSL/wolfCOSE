@@ -10485,6 +10485,10 @@ static void test_cose_mac0_large_payload(void)
 #if defined(WOLFCOSE_SIGN) && defined(WOLFCOSE_HAVE_ES256)
 static void test_cose_sign_multi_signer(void)
 {
+    /* [h'', {}, h'00', []] */
+    static const uint8_t kEmptySignatures[] = {
+        0x84u, 0x40u, 0xA0u, 0x41u, 0x00u, 0x80u
+    };
     WOLFCOSE_KEY key1, key2;
     ecc_key eccKey1, eccKey2;
     WOLFCOSE_SIGNATURE signers[2];
@@ -10605,7 +10609,13 @@ static void test_cose_sign_multi_signer(void)
         scratch, sizeof(scratch),
         &hdr,
         &decPayload, &decPayloadLen);
-    TEST_ASSERT(ret < 0, "sign invalid signer index fails");
+    TEST_ASSERT(ret == WOLFCOSE_E_INVALID_ARG,
+                "sign invalid signer index fails");
+    ret = wc_CoseSign_Verify(&key1, 0, kEmptySignatures,
+        sizeof(kEmptySignatures), NULL, 0, NULL, 0,
+        scratch, sizeof(scratch), &hdr, &decPayload, &decPayloadLen);
+    TEST_ASSERT(ret == WOLFCOSE_E_CBOR_MALFORMED,
+                "sign empty signatures array is malformed");
 
     /* Cleanup */
     wc_CoseKey_Free(&key1);
@@ -11382,6 +11392,13 @@ static int mutate_first_recipient_alg(uint8_t* msg, size_t msgLen,
 
 static void test_cose_encrypt_multi_recipient(void)
 {
+    /* [<<{1: 1}>>, {5: 12 zero bytes}, h'00', []] */
+    static const uint8_t kEmptyRecipientsEnc[] = {
+        0x84u, 0x43u, 0xA1u, 0x01u, 0x01u, 0xA1u, 0x05u, 0x4Cu,
+        0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u,
+        0x00u, 0x00u, 0x00u, 0x00u, 0x00u, 0x00u,
+        0x41u, 0x00u, 0x80u
+    };
     WOLFCOSE_KEY key1, key2;
     WOLFCOSE_RECIPIENT recipients[2];
     WOLFCOSE_HDR hdr;
@@ -11498,7 +11515,14 @@ static void test_cose_encrypt_multi_recipient(void)
         scratch, sizeof(scratch),
         &hdr,
         plaintext, sizeof(plaintext), &plaintextLen);
-    TEST_ASSERT(ret != 0, "encrypt invalid recipient index fails");
+    TEST_ASSERT(ret == WOLFCOSE_E_INVALID_ARG,
+                "encrypt invalid recipient index fails");
+    ret = wc_CoseEncrypt_Decrypt(&recipients[0], 0, kEmptyRecipientsEnc,
+        sizeof(kEmptyRecipientsEnc), NULL, 0, NULL, 0,
+        scratch, sizeof(scratch), &hdr,
+        plaintext, sizeof(plaintext), &plaintextLen);
+    TEST_ASSERT(ret == WOLFCOSE_E_CBOR_MALFORMED,
+                "encrypt empty recipients array is malformed");
 
     wc_CoseKey_Free(&key1);
     wc_CoseKey_Free(&key2);
@@ -15823,6 +15847,10 @@ static void test_cose_encrypt_direct_wrong_key_type(void)
 #if defined(WOLFCOSE_MAC) && defined(WOLFCOSE_HAVE_HMAC256)
 static void test_cose_mac_multi_recipient(void)
 {
+    /* [h'', {}, h'00', h'00', []] */
+    static const uint8_t kEmptyRecipientsMac[] = {
+        0x85u, 0x40u, 0xA0u, 0x41u, 0x00u, 0x41u, 0x00u, 0x80u
+    };
     WOLFCOSE_KEY key1, key2;
     WOLFCOSE_RECIPIENT recipients[2];
     WOLFCOSE_HDR hdr;
@@ -15940,7 +15968,13 @@ static void test_cose_mac_multi_recipient(void)
         scratch, sizeof(scratch),
         &hdr,
         &decPayload, &decPayloadLen);
-    TEST_ASSERT(ret != 0, "mac invalid recipient index fails");
+    TEST_ASSERT(ret == WOLFCOSE_E_INVALID_ARG,
+                "mac invalid recipient index fails");
+    ret = wc_CoseMac_Verify(&recipients[0], 0, kEmptyRecipientsMac,
+        sizeof(kEmptyRecipientsMac), NULL, 0, NULL, 0,
+        scratch, sizeof(scratch), &hdr, &decPayload, &decPayloadLen);
+    TEST_ASSERT(ret == WOLFCOSE_E_CBOR_MALFORMED,
+                "mac empty recipients array is malformed");
 
     wc_CoseKey_Free(&key1);
     wc_CoseKey_Free(&key2);

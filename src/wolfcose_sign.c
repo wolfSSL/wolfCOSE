@@ -969,6 +969,10 @@ int wc_CoseSign_Verify(const WOLFCOSE_KEY* verifyKey,
     /* 4. Signatures array */
     if (ret == WOLFCOSE_SUCCESS) {
         ret = wc_CBOR_DecodeArrayStart(&ctx, &signatureCount);
+        /* RFC 9052 Section 4.1: signatures is [+ COSE_Signature]. */
+        if ((ret == WOLFCOSE_SUCCESS) && (signatureCount == 0u)) {
+            ret = WOLFCOSE_E_CBOR_MALFORMED;
+        }
         if ((ret == WOLFCOSE_SUCCESS) && (signerIndex >= signatureCount)) {
             ret = WOLFCOSE_E_INVALID_ARG;
         }

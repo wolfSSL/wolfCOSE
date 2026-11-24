@@ -525,7 +525,10 @@ int wc_CoseMac_Verify(const WOLFCOSE_RECIPIENT* recipient,
         ret = wc_CBOR_DecodeArrayStart(&ctx, &recipientsCount);
     }
 
-    /* Validate recipient index */
+    /* RFC 9052 Section 6.1: recipients is [+ COSE_recipient]. */
+    if ((ret == WOLFCOSE_SUCCESS) && (recipientsCount == 0u)) {
+        ret = WOLFCOSE_E_CBOR_MALFORMED;
+    }
     if ((ret == WOLFCOSE_SUCCESS) && (recipientIndex >= recipientsCount)) {
         ret = WOLFCOSE_E_INVALID_ARG;
     }
