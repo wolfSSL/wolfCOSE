@@ -1005,7 +1005,8 @@ static int wolfCose_CounterVerifyTbs(const WOLFCOSE_KEY* key, int32_t alg,
         int verified = 0;
         size_t coordSz = 0u;
 
-        if (key->kty != WOLFCOSE_KTY_EC2) {
+        if ((key->kty != WOLFCOSE_KTY_EC2) ||
+            (key->attachedType != WOLFCOSE_ATT_ECC)) {
             ret = WOLFCOSE_E_COSE_KEY_TYPE;
         }
         /* Each ECDSA alg is bound to one curve. */

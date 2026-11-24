@@ -141,6 +141,18 @@ static int test_cose_countersign_roundtrip(WOLFCOSE_KEY* signKey,
         TEST_ASSERT(ret == WOLFCOSE_SUCCESS && hdr.alg == alg,
                     "algorithm countersignature verification");
     }
+    if ((ret == WOLFCOSE_SUCCESS) && (verifyKey->kty == WOLFCOSE_KTY_EC2) &&
+        (verifyKey->attachedType == WOLFCOSE_ATT_ECC)) {
+        WOLFCOSE_KEY mismatched = *verifyKey;
+        int mismatchRet;
+
+        mismatched.attachedType = WOLFCOSE_ATT_NONE;
+        mismatchRet = wc_Cose_VerifyCounterSignature(&mismatched, 0u,
+            out, outLen, NULL, 0u, NULL, 0u,
+            scratch, sizeof(scratch), &hdr);
+        TEST_ASSERT(mismatchRet == WOLFCOSE_E_COSE_KEY_TYPE,
+                    "countersignature verify requires an attached ECC key");
+    }
     if (ret == WOLFCOSE_SUCCESS) {
         static const uint8_t otherPayload[] = { 0x78u };
         size_t ambiguousLen = 0u;
