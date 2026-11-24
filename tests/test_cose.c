@@ -12664,6 +12664,7 @@ static void test_cose_hpke_encrypt0_optional_alg(void)
     uint8_t ciphertext[sizeof(payload) - 1u + 16u];
     uint8_t encoded[256];
     uint8_t plaintext[sizeof(payload)];
+    uint8_t sealInput[sizeof(payload) - 1u];
     size_t encStructLen = 0u;
     size_t encodedLen = 0u;
     word16 encLen = (word16)sizeof(enc);
@@ -12784,9 +12785,11 @@ static void test_cose_hpke_encrypt0_optional_alg(void)
                     "hpke optional alg Encrypt0 structure");
     }
     if (ret == WOLFCOSE_SUCCESS) {
+        /* wc_HpkeSealBase takes a non-const plaintext. */
+        (void)XMEMCPY(sealInput, payload, sizeof(sealInput));
         ret = wc_HpkeSealBase(&hpke, &ephemeralEcc, &recipientEcc,
             NULL, 0u, scratch, (word32)encStructLen,
-            (byte*)payload, (word32)(sizeof(payload) - 1u), ciphertext);
+            sealInput, (word32)sizeof(sealInput), ciphertext);
         TEST_ASSERT(ret == WOLFCOSE_SUCCESS, "hpke optional alg seal");
     }
 
@@ -12981,6 +12984,7 @@ static void test_cose_hpke_key_encryption_optional_alg(void)
     uint8_t enc[65];
     uint8_t bodyCiphertext[sizeof(payload) - 1u + WOLFCOSE_AES_GCM_TAG_SZ];
     uint8_t wrappedCek[sizeof(keyData) + 16u + 8u];
+    uint8_t sealInput[sizeof(keyData)];
     uint8_t encoded[1024];
     uint8_t plaintext[sizeof(payload)];
     size_t aadLen = 0u;
@@ -13157,9 +13161,10 @@ static void test_cose_hpke_key_encryption_optional_alg(void)
                     "hpke ke optional Recipient structure");
     }
     if (ret == WOLFCOSE_SUCCESS) {
+        (void)XMEMCPY(sealInput, keyData, sizeof(sealInput));
         ret = wc_HpkeSealBase(&hpke, &ephemeralEcc, &recipientEcc,
             scratch, (word32)recipientInfoLen, NULL, 0u,
-            (byte*)keyData, (word32)sizeof(keyData), wrappedCek);
+            sealInput, (word32)sizeof(sealInput), wrappedCek);
         TEST_ASSERT(ret == WOLFCOSE_SUCCESS, "hpke ke optional seal");
     }
 
