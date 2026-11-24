@@ -350,13 +350,13 @@ int wolfCose_CrvToWcCurve(int32_t crv, int* wcCrv)
     else {
         switch (crv) {
             case WOLFCOSE_CRV_P256:
-                *wcCrv = ECC_SECP256R1;
+                *wcCrv = (int)ECC_SECP256R1;
                 break;
             case WOLFCOSE_CRV_P384:
-                *wcCrv = ECC_SECP384R1;
+                *wcCrv = (int)ECC_SECP384R1;
                 break;
             case WOLFCOSE_CRV_P521:
-                *wcCrv = ECC_SECP521R1;
+                *wcCrv = (int)ECC_SECP521R1;
                 break;
             default:
                 ret = WOLFCOSE_E_COSE_BAD_ALG;
@@ -369,7 +369,7 @@ int wolfCose_CrvToWcCurve(int32_t crv, int* wcCrv)
 int wolfCose_EccKeyCheckCurve(int32_t crv, ecc_key* eccKey)
 {
     int ret = WOLFCOSE_SUCCESS;
-    int expectedCrv = ECC_CURVE_INVALID;
+    int expectedCrv = (int)ECC_CURVE_INVALID;
     int actualSz = 0;
     size_t expectedSz = 0;
 
@@ -393,7 +393,7 @@ int wolfCose_EccKeyCheckCurve(int32_t crv, ecc_key* eccKey)
     }
     if ((ret == WOLFCOSE_SUCCESS) && (actualSz != 0) &&
         (eccKey->dp != NULL)) {
-        int actualCrv = ECC_CURVE_INVALID;
+        int actualCrv = (int)ECC_CURVE_INVALID;
 
         /* FIPS wc_ecc_get_curve_id() does not bounds-check idx, and a dp-params
          * key carries idx -1, so only look it up when the index is valid. */
