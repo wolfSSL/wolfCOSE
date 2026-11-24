@@ -147,7 +147,7 @@ static int wolfCose_HdrStateAdd(WOLFCOSE_HDR_STATE* state, int64_t label)
 int wolfCose_HdrStateCheckAndAdd(WOLFCOSE_HDR_STATE* state,
     int64_t label)
 {
-    int ret = WOLFCOSE_SUCCESS;
+    int ret;
 
     if (wolfCose_HdrStateContains(state, label) != 0) {
         ret = WOLFCOSE_E_CBOR_MALFORMED;
@@ -284,7 +284,7 @@ int wolfCose_HdrStateAddLabel(WOLFCOSE_HDR_STATE* state,
 static int wolfCose_HdrStateCheckAndAddLabel(WOLFCOSE_HDR_STATE* state,
     const WOLFCOSE_CBOR_LABEL* label, const uint8_t* encodedLabel)
 {
-    int ret = WOLFCOSE_SUCCESS;
+    int ret;
 
     if ((label != NULL) && (label->isText == 0u)) {
         ret = wolfCose_HdrStateCheckAndAdd(state, label->val);

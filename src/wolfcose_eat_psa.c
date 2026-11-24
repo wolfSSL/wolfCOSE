@@ -443,7 +443,7 @@ static int wolfCose_EatPsaValidateClaims(
 static int wolfCose_EatPsaEncodeComponent(WOLFCOSE_CBOR_CTX* ctx,
     const WOLFCOSE_EAT_PSA_COMPONENT* component)
 {
-    int ret = WOLFCOSE_SUCCESS;
+    int ret;
     size_t count = 2u;
 
     if ((component->measurementType.data != NULL) ||
