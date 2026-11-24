@@ -15449,6 +15449,111 @@ static void test_cose_key_wrap_context_zeroize(void)
 }
 #endif /* ZEROIZE_HOOK && KEY_WRAP && AESGCM && ENCRYPT */
 
+#if defined(WOLFCOSE_TEST_ZEROIZE_HOOK) && defined(WOLFCOSE_HAVE_AESGCM) && \
+    defined(WOLFCOSE_HPKE_0_KE_ENCRYPT) && defined(WOLFCOSE_HPKE_0_KE_DECRYPT)
+/* A recipient that cannot open its CEK still runs the content cipher. */
+static void test_cose_hpke_ke_failed_open_uniform(void)
+{
+    static const uint8_t payload[] = { 0x70u, 0x71u, 0x72u };
+    static const uint8_t iv[12] = { 0x02u };
+    static uint8_t scratch[1024];
+    static uint8_t out[1024];
+    uint8_t plaintext[64];
+    WOLFCOSE_KEY goodKey;
+    WOLFCOSE_KEY otherKey;
+    WOLFCOSE_RECIPIENT rcpt;
+    WOLFCOSE_HDR hdr;
+    ecc_key goodEcc;
+    ecc_key otherEcc;
+    WC_RNG rng;
+    size_t outLen = 0u;
+    size_t plaintextLen = 0u;
+    size_t i;
+    int nonZero = 0;
+    int rngInit = 0;
+    int goodInit = 0;
+    int otherInit = 0;
+    int keysInit = 0;
+    int ret;
+
+    TEST_LOG("  [HPKE-0-KE failed open runs the content cipher]\n");
+    ret = wc_InitRng(&rng);
+    if (ret == 0) {
+        rngInit = 1;
+        ret = wc_ecc_init(&goodEcc);
+    }
+    if (ret == 0) {
+        goodInit = 1;
+        ret = wc_ecc_init(&otherEcc);
+    }
+    if (ret == 0) {
+        otherInit = 1;
+    }
+    if (ret == 0) {
+        ret = wc_ecc_make_key(&rng, 32, &goodEcc);
+    }
+    if (ret == 0) {
+        ret = wc_ecc_make_key(&rng, 32, &otherEcc);
+    }
+    if (ret == 0) {
+        (void)wc_CoseKey_Init(&goodKey);
+        (void)wc_CoseKey_Init(&otherKey);
+        keysInit = 1;
+        ret = wc_CoseKey_SetEcc(&goodKey, WOLFCOSE_CRV_P256, &goodEcc);
+    }
+    if (ret == 0) {
+        ret = wc_CoseKey_SetEcc(&otherKey, WOLFCOSE_CRV_P256, &otherEcc);
+    }
+    TEST_ASSERT(ret == 0, "hpke ke uniform setup");
+    if (ret == 0) {
+        goodKey.alg = WOLFCOSE_ALG_HPKE_0_KE;
+        otherKey.alg = WOLFCOSE_ALG_HPKE_0_KE;
+        goodKey.hasPrivate = 0u;
+        rcpt.algId = WOLFCOSE_ALG_HPKE_0_KE;
+        rcpt.key = &goodKey;
+        rcpt.kid = NULL;
+        rcpt.kidLen = 0u;
+        ret = wc_CoseEncrypt_Encrypt(&rcpt, 1, WOLFCOSE_ALG_A128GCM, iv,
+            sizeof(iv), payload, sizeof(payload), NULL, 0u, NULL, 0u,
+            scratch, sizeof(scratch), out, sizeof(out), &outLen, &rng);
+        TEST_ASSERT(ret == 0, "hpke ke uniform encrypt");
+    }
+    if (ret == 0) {
+        otherKey.hasPrivate = 1u;
+        rcpt.key = &otherKey;
+        (void)XMEMSET(plaintext, 0xA5, sizeof(plaintext));
+        wolfCose_TestZeroizeReset();
+        ret = wc_CoseEncrypt_Decrypt(&rcpt, 0, out, outLen, NULL, 0u,
+            NULL, 0u, scratch, sizeof(scratch), &hdr, plaintext,
+            sizeof(plaintext), &plaintextLen);
+        TEST_ASSERT(ret == WOLFCOSE_E_COSE_DECRYPT_FAIL,
+                    "hpke ke failed open reports decrypt failure");
+        TEST_ASSERT(wolfCose_TestZeroizeSawLen(sizeof(Aes)) == 1,
+                    "hpke ke failed open still runs the content cipher");
+        for (i = 0u; i < sizeof(plaintext); i++) {
+            if (plaintext[i] != 0u) {
+                nonZero = 1;
+            }
+        }
+        TEST_ASSERT((nonZero == 0) && (plaintextLen == 0u),
+                    "hpke ke failed open leaves no plaintext");
+    }
+    if (keysInit != 0) {
+        wc_CoseKey_Free(&otherKey);
+        wc_CoseKey_Free(&goodKey);
+    }
+    if (otherInit != 0) {
+        (void)wc_ecc_free(&otherEcc);
+    }
+    if (goodInit != 0) {
+        (void)wc_ecc_free(&goodEcc);
+    }
+    if (rngInit != 0) {
+        (void)wc_FreeRng(&rng);
+    }
+}
+#endif
+
 #if defined(WOLFCOSE_TEST_ZEROIZE_HOOK) && defined(WOLFCOSE_HAVE_HMAC256) && \
     defined(WOLFCOSE_MAC0_CREATE) && defined(WOLFCOSE_MAC0_VERIFY) && \
     defined(WOLFCOSE_MAC_CREATE) && defined(WOLFCOSE_MAC_VERIFY)
@@ -32792,6 +32897,10 @@ int test_cose(void)
     defined(WOLFCOSE_HAVE_AESGCM) && defined(WOLFCOSE_ENCRYPT_ENCRYPT) && \
     defined(WOLFCOSE_ENCRYPT_DECRYPT)
     test_cose_key_wrap_context_zeroize();
+#endif
+#if defined(WOLFCOSE_TEST_ZEROIZE_HOOK) && defined(WOLFCOSE_HAVE_AESGCM) && \
+    defined(WOLFCOSE_HPKE_0_KE_ENCRYPT) && defined(WOLFCOSE_HPKE_0_KE_DECRYPT)
+    test_cose_hpke_ke_failed_open_uniform();
 #endif
 #if defined(WOLFCOSE_TEST_ZEROIZE_HOOK) && defined(WOLFCOSE_HAVE_HMAC256) && \
     defined(WOLFCOSE_MAC0_CREATE) && defined(WOLFCOSE_MAC0_VERIFY) && \

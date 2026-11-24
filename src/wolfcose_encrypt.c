@@ -937,6 +937,7 @@ int wc_CoseEncrypt_Decrypt(const WOLFCOSE_RECIPIENT* recipient,
 #endif
 #if defined(WOLFCOSE_HPKE_0_KE_DECRYPT)
     uint8_t cekHpke[32];
+    int hpkeOpenFailed = 0;
     const uint8_t* hpkeWrappedCekData = NULL;
     size_t hpkeWrappedCekLen = 0u;
     size_t hpkeRecipientInfoLen = 0u;
@@ -1539,6 +1540,13 @@ int wc_CoseEncrypt_Decrypt(const WOLFCOSE_RECIPIENT* recipient,
                 recipHpkeHdr.ek, recipHpkeHdr.ekLen,
                 hpkeWrappedCekData, hpkeWrappedCekLen,
                 cekHpke, sizeof(cekHpke));
+            /* A failed open still runs the content AEAD, under a zero CEK, so
+             * both layers fail the same way. */
+            if (ret == WOLFCOSE_E_COSE_DECRYPT_FAIL) {
+                (void)wolfCose_ForceZero(cekHpke, sizeof(cekHpke));
+                hpkeOpenFailed = 1;
+                ret = WOLFCOSE_SUCCESS;
+            }
         }
         if (ret == WOLFCOSE_SUCCESS) {
             decKey = cekHpke;
@@ -1722,6 +1730,11 @@ int wc_CoseEncrypt_Decrypt(const WOLFCOSE_RECIPIENT* recipient,
     else {
         /* No action required */
     }
+#if defined(WOLFCOSE_HPKE_0_KE_DECRYPT)
+    if (hpkeOpenFailed != 0) {
+        ret = WOLFCOSE_E_COSE_DECRYPT_FAIL;
+    }
+#endif
 
     /* Cleanup — always runs */
 #if defined(WOLFCOSE_HAVE_AESGCM) || defined(WOLFCOSE_HAVE_AESCCM)
