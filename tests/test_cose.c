@@ -8990,6 +8990,27 @@ static void test_cose_symmetric_attachment(void)
     (void)scratch;
 }
 
+#if defined(WOLFCOSE_HAVE_ES256) || defined(WOLFCOSE_HAVE_EDDSA) || \
+    defined(WOLFCOSE_HAVE_ED448) || defined(WOLFCOSE_HAVE_MLDSA) || \
+    (defined(WOLFCOSE_HAVE_RSAPSS) && defined(WOLFSSL_KEY_GEN))
+/* Both encoder entry points must reject a key whose attachment does not match
+ * its kty, even when the union still holds a valid object. */
+static int test_cose_key_attach_mismatch(const WOLFCOSE_KEY* key,
+    uint8_t* out, size_t outSz)
+{
+    WOLFCOSE_KEY mismatched = *key;
+    size_t len = 0;
+    int encodeRet;
+    int sizeRet;
+
+    mismatched.attachedType = WOLFCOSE_ATT_NONE;
+    encodeRet = wc_CoseKey_Encode(&mismatched, out, outSz, &len);
+    sizeRet = wc_CoseKey_EncodeSize(&mismatched, &len);
+    return ((encodeRet == WOLFCOSE_E_COSE_KEY_TYPE) &&
+            (sizeRet == WOLFCOSE_E_COSE_KEY_TYPE)) ? 1 : 0;
+}
+#endif
+
 /* The size query must be exact, not an upper bound, for every key type the
  * build supports. Compares against what the encoder actually writes. */
 static void test_cose_key_encode_size_exact(void)
@@ -9057,6 +9078,8 @@ static void test_cose_key_encode_size_exact(void)
                 TEST_ASSERT(ret == 0, "size ecc encode");
                 ret = wc_CoseKey_EncodeSize(&eccCoseKey, &sized);
                 TEST_ASSERT(ret == 0 && sized == outLen, "size ecc exact");
+                TEST_ASSERT(test_cose_key_attach_mismatch(&eccCoseKey, out,
+                    sizeof(out)) != 0, "size ecc attachment mismatch rejected");
                 ret = wc_CoseKey_Encode_ex(&eccCoseKey, out, sizeof(out),
                                            &outLen, WOLFCOSE_KEY_PUBLIC_ONLY);
                 TEST_ASSERT(ret == 0, "size ecc pub encode");
@@ -9089,6 +9112,8 @@ static void test_cose_key_encode_size_exact(void)
             TEST_ASSERT(ret == 0, "size ed25519 encode");
             ret = wc_CoseKey_EncodeSize(&edCoseKey, &sized);
             TEST_ASSERT(ret == 0 && sized == outLen, "size ed25519 exact");
+            TEST_ASSERT(test_cose_key_attach_mismatch(&edCoseKey, out,
+                sizeof(out)) != 0, "size ed25519 attachment mismatch rejected");
             ret = wc_CoseKey_Encode_ex(&edCoseKey, out, sizeof(out), &outLen,
                                        WOLFCOSE_KEY_PUBLIC_ONLY);
             TEST_ASSERT(ret == 0, "size ed25519 pub encode");
@@ -9119,6 +9144,8 @@ static void test_cose_key_encode_size_exact(void)
             TEST_ASSERT(ret == 0, "size ed448 encode");
             ret = wc_CoseKey_EncodeSize(&edCoseKey, &sized);
             TEST_ASSERT(ret == 0 && sized == outLen, "size ed448 exact");
+            TEST_ASSERT(test_cose_key_attach_mismatch(&edCoseKey, out,
+                sizeof(out)) != 0, "size ed448 attachment mismatch rejected");
             ret = wc_CoseKey_Encode_ex(&edCoseKey, out, sizeof(out), &outLen,
                                        WOLFCOSE_KEY_PUBLIC_ONLY);
             TEST_ASSERT(ret == 0, "size ed448 pub encode");
@@ -9149,6 +9176,8 @@ static void test_cose_key_encode_size_exact(void)
             TEST_ASSERT(ret == 0, "size rsa encode");
             ret = wc_CoseKey_EncodeSize(&rsaCoseKey, &sized);
             TEST_ASSERT(ret == 0 && sized == outLen, "size rsa exact");
+            TEST_ASSERT(test_cose_key_attach_mismatch(&rsaCoseKey, out,
+                sizeof(out)) != 0, "size rsa attachment mismatch rejected");
             ret = wc_CoseKey_Encode_ex(&rsaCoseKey, out, sizeof(out), &outLen,
                                        WOLFCOSE_KEY_PUBLIC_ONLY);
             TEST_ASSERT(ret == 0, "size rsa pub encode");
@@ -9185,6 +9214,8 @@ static void test_cose_key_encode_size_exact(void)
             TEST_ASSERT(ret == 0, "size mldsa encode");
             ret = wc_CoseKey_EncodeSize(&dlCoseKey, &sized);
             TEST_ASSERT(ret == 0 && sized == dlOutLen, "size mldsa exact");
+            TEST_ASSERT(test_cose_key_attach_mismatch(&dlCoseKey, out,
+                sizeof(out)) != 0, "size mldsa attachment mismatch rejected");
             ret = wc_CoseKey_Encode_ex(&dlCoseKey, dlOut, sizeof(dlOut),
                                        &dlOutLen, WOLFCOSE_KEY_PUBLIC_ONLY);
             TEST_ASSERT(ret == 0, "size mldsa pub encode");

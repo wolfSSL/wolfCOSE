@@ -671,6 +671,12 @@ int wc_CoseKey_Encode_ex(const WOLFCOSE_KEY* key, uint8_t* out, size_t outSz,
             if (eccKey == NULL) {
                 ret = WOLFCOSE_E_INVALID_ARG;
             }
+            else if (key->attachedType != WOLFCOSE_ATT_ECC) {
+                ret = WOLFCOSE_E_COSE_KEY_TYPE;
+            }
+            else {
+                /* No action required. */
+            }
             if (ret == WOLFCOSE_SUCCESS) {
                 ret = wolfCose_CrvKeySize(key->crv, &coordSz);
             }
@@ -741,6 +747,12 @@ int wc_CoseKey_Encode_ex(const WOLFCOSE_KEY* key, uint8_t* out, size_t outSz,
 
             if (rsaKey == NULL) {
                 ret = WOLFCOSE_E_INVALID_ARG;
+            }
+            else if (key->attachedType != WOLFCOSE_ATT_RSA) {
+                ret = WOLFCOSE_E_COSE_KEY_TYPE;
+            }
+            else {
+                /* No action required. */
             }
             /* Private round-trip needs the CRT export; else public-only. */
 #ifdef WOLFCOSE_HAVE_RSA_PRIVATE_KEY
@@ -944,6 +956,9 @@ int wc_CoseKey_Encode_ex(const WOLFCOSE_KEY* key, uint8_t* out, size_t outSz,
             if (key->key.mldsa == NULL) {
                 ret = WOLFCOSE_E_INVALID_ARG;
             }
+            else if (key->attachedType != WOLFCOSE_ATT_MLDSA) {
+                ret = WOLFCOSE_E_COSE_KEY_TYPE;
+            }
             else if (key->alg == WOLFCOSE_ALG_UNSET) {
                 /* RFC 9964: alg is REQUIRED for AKP keys (it carries the
                  * ML-DSA level). Never emit a key without it. */
@@ -1114,6 +1129,9 @@ int wc_CoseKey_Encode_ex(const WOLFCOSE_KEY* key, uint8_t* out, size_t outSz,
                 if (key->key.ed25519 == NULL) {
                     ret = WOLFCOSE_E_INVALID_ARG;
                 }
+                else if (key->attachedType != WOLFCOSE_ATT_ED25519) {
+                    ret = WOLFCOSE_E_COSE_KEY_TYPE;
+                }
                 else {
                     INJECT_FAILURE(WOLF_FAIL_ED25519_EXPORT_PUB, -1,
                         ret = wc_ed25519_export_public(key->key.ed25519,
@@ -1129,6 +1147,9 @@ int wc_CoseKey_Encode_ex(const WOLFCOSE_KEY* key, uint8_t* out, size_t outSz,
             if (key->crv == WOLFCOSE_CRV_ED448) {
                 if (key->key.ed448 == NULL) {
                     ret = WOLFCOSE_E_INVALID_ARG;
+                }
+                else if (key->attachedType != WOLFCOSE_ATT_ED448) {
+                    ret = WOLFCOSE_E_COSE_KEY_TYPE;
                 }
                 else {
                     INJECT_FAILURE(WOLF_FAIL_ED448_EXPORT_PUB, -1,
@@ -1478,6 +1499,12 @@ int wc_CoseKey_EncodeSize_ex(const WOLFCOSE_KEY* key, size_t* outLen,
             if (eccKey == NULL) {
                 ret = WOLFCOSE_E_INVALID_ARG;
             }
+            else if (key->attachedType != WOLFCOSE_ATT_ECC) {
+                ret = WOLFCOSE_E_COSE_KEY_TYPE;
+            }
+            else {
+                /* No action required. */
+            }
             if (ret == WOLFCOSE_SUCCESS) {
                 ret = wolfCose_CrvKeySize(key->crv, &coordSz);
             }
@@ -1523,6 +1550,12 @@ int wc_CoseKey_EncodeSize_ex(const WOLFCOSE_KEY* key, size_t* outLen,
 
             if (rsaKey == NULL) {
                 ret = WOLFCOSE_E_INVALID_ARG;
+            }
+            else if (key->attachedType != WOLFCOSE_ATT_RSA) {
+                ret = WOLFCOSE_E_COSE_KEY_TYPE;
+            }
+            else {
+                /* No action required. */
             }
             if (ret == WOLFCOSE_SUCCESS) {
                 /* Same value wc_RsaFlattenPublicKey() reports for n. */
@@ -1599,6 +1632,12 @@ int wc_CoseKey_EncodeSize_ex(const WOLFCOSE_KEY* key, size_t* outLen,
 
             if (mldsaKey == NULL) {
                 ret = WOLFCOSE_E_INVALID_ARG;
+            }
+            else if (key->attachedType != WOLFCOSE_ATT_MLDSA) {
+                ret = WOLFCOSE_E_COSE_KEY_TYPE;
+            }
+            else {
+                /* No action required. */
             }
             /* Read the FIPS 204 public key length from the key itself, not
              * from alg: alg is caller-supplied and wc_CoseKey_SetMlDsa() does
@@ -1708,6 +1747,12 @@ int wc_CoseKey_EncodeSize_ex(const WOLFCOSE_KEY* key, size_t* outLen,
                 if (key->key.ed25519 == NULL) {
                     ret = WOLFCOSE_E_INVALID_ARG;
                 }
+                else if (key->attachedType != WOLFCOSE_ATT_ED25519) {
+                    ret = WOLFCOSE_E_COSE_KEY_TYPE;
+                }
+                else {
+                    /* No action required. */
+                }
                 okpSz = (size_t)ED25519_PUB_KEY_SIZE;
             }
             else
@@ -1716,6 +1761,12 @@ int wc_CoseKey_EncodeSize_ex(const WOLFCOSE_KEY* key, size_t* outLen,
             if (key->crv == WOLFCOSE_CRV_ED448) {
                 if (key->key.ed448 == NULL) {
                     ret = WOLFCOSE_E_INVALID_ARG;
+                }
+                else if (key->attachedType != WOLFCOSE_ATT_ED448) {
+                    ret = WOLFCOSE_E_COSE_KEY_TYPE;
+                }
+                else {
+                    /* No action required. */
                 }
                 okpSz = (size_t)ED448_PUB_KEY_SIZE;
             }
