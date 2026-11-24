@@ -1544,6 +1544,9 @@ int wc_CoseEatPsaToken_VerifyByUeid(WOLFCOSE_EAT_PSA_KEY_RESOLVER resolver,
     WOLFCOSE_EAT_PSA_TOKEN untrusted;
     WOLFCOSE_KEY key;
     uint8_t expectedNonceCopy[64] = { 0 };
+    uint8_t ueidCopy[33] = { 0 };
+    size_t ueidLen = 0u;
+    WOLFCOSE_EAT_PSA_PROFILE profile = WOLFCOSE_EAT_PSA_PROFILE_NONE;
 
     (void)XMEMSET(&key, 0, sizeof(key));
 
@@ -1565,16 +1568,35 @@ int wc_CoseEatPsaToken_VerifyByUeid(WOLFCOSE_EAT_PSA_KEY_RESOLVER resolver,
     if (ret == WOLFCOSE_SUCCESS) {
         ret = wolfCose_EatPsaDecodeClaims(payload, payloadLen, &untrusted);
     }
+    /* Snapshot the identity that selects the key for the binding check. */
+    if (ret == WOLFCOSE_SUCCESS) {
+        if ((untrusted.ueid.data == NULL) ||
+            (untrusted.ueid.len > sizeof(ueidCopy))) {
+            ret = WOLFCOSE_E_EAT_PSA_CLAIM;
+        }
+        else {
+            (void)XMEMCPY(ueidCopy, untrusted.ueid.data, untrusted.ueid.len);
+            ueidLen = untrusted.ueid.len;
+            profile = untrusted.profile;
+        }
+    }
     if (ret == WOLFCOSE_SUCCESS) {
         ret = wc_CoseKey_Init(&key);
     }
     if (ret == WOLFCOSE_SUCCESS) {
-        ret = resolver(resolverCtx, untrusted.profile, untrusted.ueid.data,
-            untrusted.ueid.len, alg, &key);
+        ret = resolver(resolverCtx, profile, untrusted.ueid.data, ueidLen,
+            alg, &key);
     }
     if (ret == WOLFCOSE_SUCCESS) {
         ret = wc_CoseEatPsaToken_Verify(&key, in, inSz, expectedNonceCopy,
             expectedNonceLen, scratch, scratchSz, token);
+    }
+    /* The authenticated token must carry the identity the key was chosen for. */
+    if ((ret == WOLFCOSE_SUCCESS) &&
+        ((token->profile != profile) || (token->ueid.len != ueidLen) ||
+         (wolfCose_EatPsaConstantCompare(token->ueid.data, ueidCopy,
+                                         ueidLen) != 0))) {
+        ret = WOLFCOSE_E_EAT_PSA_KEY;
     }
     if ((ret != WOLFCOSE_SUCCESS) && (token != NULL)) {
         (void)XMEMSET(token, 0, sizeof(*token));

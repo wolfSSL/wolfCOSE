@@ -266,7 +266,9 @@ WOLFCOSE_API int wc_CoseEatPsaToken_Verify(const WOLFCOSE_KEY* key,
  *
  * The resolver receives routing data before cryptographic verification. It
  * must select a candidate key only; policy and authorization decisions belong
- * after this function succeeds.
+ * after this function succeeds. The call fails with WOLFCOSE_E_EAT_PSA_KEY
+ * unless the authenticated token carries the same UEID and profile that the
+ * resolver saw. Keep \p in unchanged during the call.
  *
  * \param resolver Callback that supplies a caller-owned key description.
  * \param resolverCtx Opaque callback context, which may be NULL.

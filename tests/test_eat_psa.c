@@ -2897,6 +2897,132 @@ static void test_eat_psa_rfc9783_mac0(void)
 }
 #endif /* WOLFCOSE_MAC0_VERIFY && WOLFCOSE_HAVE_HMAC256 */
 
+#if defined(WOLFCOSE_EAT_PSA_UEID_RESOLVER) && \
+    defined(WOLFCOSE_SIGN1_SIGN) && defined(WOLFCOSE_SIGN1_VERIFY) && \
+    defined(WOLFCOSE_HAVE_ES256)
+typedef struct EAT_PSA_SWAP_CTX {
+    const WOLFCOSE_KEY* key;
+    uint8_t* in;
+    const uint8_t* replacement;
+    size_t replacementLen;
+    int called;
+} EAT_PSA_SWAP_CTX;
+
+/* Resolves the key, then replaces the token with another one from the same
+ * key, so only the identity binding can tell the two apart. */
+static int test_eat_psa_resolve_then_replace(void* ctx,
+    WOLFCOSE_EAT_PSA_PROFILE profile,
+    const uint8_t* ueid, size_t ueidLen, int32_t alg,
+    WOLFCOSE_KEY* key)
+{
+    EAT_PSA_SWAP_CTX* swap = (EAT_PSA_SWAP_CTX*)ctx;
+    int ret = WOLFCOSE_E_EAT_PSA_KEY;
+
+    (void)profile;
+    (void)ueid;
+    (void)ueidLen;
+    (void)alg;
+    if ((swap != NULL) && (key != NULL)) {
+        *key = *swap->key;
+        (void)XMEMCPY(swap->in, swap->replacement, swap->replacementLen);
+        swap->called++;
+        ret = WOLFCOSE_SUCCESS;
+    }
+    return ret;
+}
+
+static void test_eat_psa_ueid_binding(const WOLFCOSE_KEY* key,
+    WOLFCOSE_KEY* signKey, WOLFCOSE_EAT_PSA_CLAIMS* claims, WC_RNG* rng)
+{
+    static uint8_t first[1024];
+    static uint8_t second[1024];
+    static uint8_t claimsBuf[1024];
+    static uint8_t scratch[WOLFCOSE_MAX_SCRATCH_SZ];
+    static uint8_t legacyPayload[1024];
+    static uint8_t vsi[96];
+    uint8_t otherUeid[33];
+    EAT_PSA_SWAP_CTX swap;
+    WOLFCOSE_EAT_PSA_CLAIMS legacyClaims;
+    WOLFCOSE_EAT_PSA_TOKEN token;
+    WOLFCOSE_EAT_PSA_SPAN savedUeid = claims->ueid;
+    size_t firstLen = 0u;
+    size_t secondLen = 0u;
+    size_t legacyPayloadLen = 0u;
+    size_t vsiLen;
+    int ret;
+
+    ret = wc_CoseEatPsaToken_CreateSign1(signKey, WOLFCOSE_ALG_ES256, claims,
+        claimsBuf, sizeof(claimsBuf), scratch, sizeof(scratch), first,
+        sizeof(first), &firstLen, rng);
+    (void)XMEMCPY(otherUeid, kUeid, sizeof(otherUeid));
+    otherUeid[sizeof(otherUeid) - 1u] ^= 0x01u;
+    claims->ueid.data = otherUeid;
+    if (ret == WOLFCOSE_SUCCESS) {
+        ret = wc_CoseEatPsaToken_CreateSign1(signKey, WOLFCOSE_ALG_ES256,
+            claims, claimsBuf, sizeof(claimsBuf), scratch, sizeof(scratch),
+            second, sizeof(second), &secondLen, rng);
+    }
+    claims->ueid = savedUeid;
+    TEST_ASSERT(ret == WOLFCOSE_SUCCESS && firstLen == secondLen,
+        "issue two PSA tokens that differ only in UEID");
+    if (ret == WOLFCOSE_SUCCESS) {
+        swap.key = key;
+        swap.in = first;
+        swap.replacement = second;
+        swap.replacementLen = secondLen;
+        swap.called = 0;
+        ret = wc_CoseEatPsaToken_VerifyByUeid(test_eat_psa_resolve_then_replace,
+            &swap, first, firstLen, kNonce, sizeof(kNonce), scratch,
+            sizeof(scratch), &token);
+        TEST_ASSERT(ret == WOLFCOSE_E_EAT_PSA_KEY && swap.called == 1 &&
+                    test_eat_psa_token_is_zero(&token) != 0,
+            "UEID resolver binds the selected identity to the verified token");
+    }
+
+    /* A same-key, same-UEID token under the legacy profile, padded through
+     * its verification service indicator to the current token's length. */
+    (void)XMEMSET(vsi, 0x61, sizeof(vsi));
+    legacyClaims = *claims;
+    legacyClaims.bootSeed.data = kLegacyBootSeed;
+    legacyClaims.bootSeed.len = sizeof(kLegacyBootSeed);
+    secondLen = 0u;
+    ret = WOLFCOSE_SUCCESS;
+    for (vsiLen = 1u; (ret == WOLFCOSE_SUCCESS) && (vsiLen <= sizeof(vsi)) &&
+         (secondLen != firstLen); vsiLen++) {
+        legacyClaims.verificationServiceIndicator.data = vsi;
+        legacyClaims.verificationServiceIndicator.len = vsiLen;
+        ret = test_eat_psa_encode_legacy(&legacyClaims, legacyPayload,
+            sizeof(legacyPayload), &legacyPayloadLen, 0, 0, 0);
+        if (ret == WOLFCOSE_SUCCESS) {
+            ret = wc_CoseSign1_Sign(signKey, WOLFCOSE_ALG_ES256, NULL, 0u,
+                legacyPayload, legacyPayloadLen, NULL, 0u, NULL, 0u,
+                scratch, sizeof(scratch), second, sizeof(second), &secondLen,
+                rng);
+        }
+    }
+    TEST_ASSERT(ret == WOLFCOSE_SUCCESS && firstLen == secondLen,
+        "issue current and legacy PSA tokens of equal length");
+    if (ret == WOLFCOSE_SUCCESS) {
+        ret = wc_CoseEatPsaToken_CreateSign1(signKey, WOLFCOSE_ALG_ES256,
+            claims, claimsBuf, sizeof(claimsBuf), scratch, sizeof(scratch),
+            first, sizeof(first), &firstLen, rng);
+    }
+    if (ret == WOLFCOSE_SUCCESS) {
+        swap.key = key;
+        swap.in = first;
+        swap.replacement = second;
+        swap.replacementLen = secondLen;
+        swap.called = 0;
+        ret = wc_CoseEatPsaToken_VerifyByUeid(test_eat_psa_resolve_then_replace,
+            &swap, first, firstLen, kNonce, sizeof(kNonce), scratch,
+            sizeof(scratch), &token);
+        TEST_ASSERT(ret == WOLFCOSE_E_EAT_PSA_KEY && swap.called == 1 &&
+                    test_eat_psa_token_is_zero(&token) != 0,
+            "UEID resolver binds the selected profile to the verified token");
+    }
+}
+#endif
+
 #if defined(WOLFCOSE_SIGN1_SIGN) && defined(WOLFCOSE_SIGN1_VERIFY) && \
     defined(WOLFCOSE_HAVE_ES256)
 static void test_eat_psa_sign1(void)
@@ -3067,6 +3193,9 @@ static void test_eat_psa_sign1(void)
             "component iterator rejects absent component data");
         test_eat_psa_verify_argument_guards(&key, tokenBuf, tokenLen, scratch,
             sizeof(scratch));
+#if defined(WOLFCOSE_EAT_PSA_UEID_RESOLVER)
+        test_eat_psa_ueid_binding(&key, &key, &claims, &rng);
+#endif
     }
     if (ret == WOLFCOSE_SUCCESS) {
         testRet = wc_CoseEatPsaToken_EncodeClaims(&claims, payload,
