@@ -139,8 +139,9 @@ static int wolfCose_EatPsaConstantCompare(const uint8_t* a, const uint8_t* b,
 #endif
 
 #if defined(WOLFCOSE_EAT_PSA_ISSUE)
-static int wolfCose_EatPsaBuffersOverlap(const uint8_t* a, size_t aSz,
-    const uint8_t* b, size_t bSz)
+/* unsigned char keeps the object-to-byte view within the character exception. */
+static int wolfCose_EatPsaBuffersOverlap(const unsigned char* a, size_t aSz,
+    const unsigned char* b, size_t bSz)
 {
     int overlap = 0;
 
@@ -171,8 +172,9 @@ static int wolfCose_EatPsaSpanOverlapsBuffer(
     size_t bufferSz)
 {
     return ((span != NULL) &&
-            (wolfCose_EatPsaBuffersOverlap(span->data, span->len,
-                buffer, bufferSz) != 0)) ? 1 : 0;
+            (wolfCose_EatPsaBuffersOverlap(
+                 (const unsigned char*)span->data, span->len,
+                 (const unsigned char*)buffer, bufferSz) != 0)) ? 1 : 0;
 }
 
 static int wolfCose_EatPsaComponentOverlapsBuffer(
@@ -183,8 +185,8 @@ static int wolfCose_EatPsaComponentOverlapsBuffer(
 
     if ((component != NULL) && (
             (wolfCose_EatPsaBuffersOverlap(
-                 (const uint8_t*)component, sizeof(*component),
-                 buffer, bufferSz) != 0) ||
+                 (const unsigned char*)component, sizeof(*component),
+                 (const unsigned char*)buffer, bufferSz) != 0) ||
             (wolfCose_EatPsaSpanOverlapsBuffer(&component->measurementType,
                  buffer, bufferSz) != 0) ||
             (wolfCose_EatPsaSpanOverlapsBuffer(&component->measurementValue,
@@ -216,8 +218,8 @@ static int wolfCose_EatPsaClaimsOverlapBuffer(
 
         if (
             (wolfCose_EatPsaBuffersOverlap(
-                 (const uint8_t*)claims, sizeof(*claims),
-                 buffer, bufferSz) != 0) ||
+                 (const unsigned char*)claims, sizeof(*claims),
+                 (const unsigned char*)buffer, bufferSz) != 0) ||
             (wolfCose_EatPsaSpanOverlapsBuffer(&claims->nonce,
                  buffer, bufferSz) != 0) ||
             (wolfCose_EatPsaSpanOverlapsBuffer(&claims->ueid,
@@ -249,12 +251,15 @@ static int wolfCose_EatPsaIssueBuffersOverlap(
     const uint8_t* scratch, size_t scratchSz,
     const uint8_t* out, size_t outSz)
 {
-    return ((wolfCose_EatPsaBuffersOverlap(claimsBuf, claimsBufSz,
-                 scratch, scratchSz) != 0) ||
-            (wolfCose_EatPsaBuffersOverlap(claimsBuf, claimsBufSz,
-                 out, outSz) != 0) ||
-            (wolfCose_EatPsaBuffersOverlap(scratch, scratchSz,
-                 out, outSz) != 0)) ? 1 : 0;
+    return ((wolfCose_EatPsaBuffersOverlap(
+                 (const unsigned char*)claimsBuf, claimsBufSz,
+                 (const unsigned char*)scratch, scratchSz) != 0) ||
+            (wolfCose_EatPsaBuffersOverlap(
+                 (const unsigned char*)claimsBuf, claimsBufSz,
+                 (const unsigned char*)out, outSz) != 0) ||
+            (wolfCose_EatPsaBuffersOverlap(
+                 (const unsigned char*)scratch, scratchSz,
+                 (const unsigned char*)out, outSz) != 0)) ? 1 : 0;
 }
 #endif
 #endif /* WOLFCOSE_EAT_PSA_ISSUE */
