@@ -1204,8 +1204,10 @@ static int wolfCose_PlanAttachCounter(const WOLFCOSE_COUNTER_TARGET* target,
                         ret = WOLFCOSE_E_COSE_BAD_HDR;
                     }
                     else {
+                        size_t newCount = plan->listInfo.count + 1u;
+
                         plan->newValueLen = wolfCose_CborHeadSize(
-                            (uint64_t)(plan->listInfo.count + 1u));
+                            (uint64_t)newCount);
                         ret = wolfCose_SizeAdd(&plan->newValueLen,
                                                contentLen);
                     }
@@ -1282,16 +1284,16 @@ static int wolfCose_AttachCounter(const WOLFCOSE_COUNTER_TARGET* target,
         if (plan->listInfo.isList != 0u) {
             size_t contentLen =
                 plan->oldValueLen - plan->listInfo.contentOffset;
-            headLen = wolfCose_CborHeadSize(
-                (uint64_t)(plan->listInfo.count + 1u));
+            size_t newCount = plan->listInfo.count + 1u;
+
+            headLen = wolfCose_CborHeadSize((uint64_t)newCount);
             (void)XMEMMOVE(&out[target->fullValueStart + headLen],
                 &out[target->fullValueStart + plan->listInfo.contentOffset],
                 contentLen);
             ret = wc_CBOR_EncoderInit(&ctx,
                 &out[target->fullValueStart], plan->newValueLen);
             if (ret == WOLFCOSE_SUCCESS) {
-                ret = wc_CBOR_EncodeArrayStart(&ctx,
-                                                plan->listInfo.count + 1u);
+                ret = wc_CBOR_EncodeArrayStart(&ctx, newCount);
             }
             if (ret == WOLFCOSE_SUCCESS) {
                 ctx.idx = headLen + contentLen;
