@@ -597,7 +597,7 @@ int wc_CoseEncrypt_Encrypt(const WOLFCOSE_RECIPIENT* recipients,
 
     /* [3] recipients array */
     if (ret == WOLFCOSE_SUCCESS) {
-        ret = wc_CBOR_EncodeArrayStart(&ctx, (uint64_t)recipientCount);
+        ret = wc_CBOR_EncodeArrayStart(&ctx, recipientCount);
     }
 
     /* Encode each recipient */
