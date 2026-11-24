@@ -67,6 +67,9 @@
 #ifdef WOLFCOSE_HAVE_RSAPSS
     #include <wolfssl/wolfcrypt/rsa.h>
 #endif
+#ifdef WOLF_CRYPTO_CB
+    #include <wolfssl/wolfcrypt/cryptocb.h>
+#endif
 #if defined(WOLFCOSE_HAVE_RSAPSS) && defined(WOLFSSL_KEY_GEN)
     #define USE_CERT_BUFFERS_1024
     #include <wolfssl/certs_test.h>
@@ -7420,6 +7423,234 @@ static void test_cose_key_ed448_public_only(void)
 }
 #endif /* WOLFCOSE_HAVE_ED448 */
 
+#if defined(WOLF_CRYPTO_CB) && defined(WOLF_CRYPTO_CB_EXPORT_KEY) && \
+    defined(WOLFCOSE_HAVE_ES256) && defined(WOLFCOSE_KEY_ENCODE)
+#define TEST_EXPORT_DEV_ID 0x45584B31
+#define TEST_NO_EXPORT_DEV_ID 0x45584B32
+#define TEST_HARD_EXPORT_DEV_ID 0x45584B33
+static int g_inExportCb = 0;
+static int g_exportCalls = 0;
+
+/* Hands back the full software key behind a device key. */
+static int test_export_key_cb(int devId, wc_CryptoInfo* info, void* ctx)
+{
+    ecc_key* full = (ecc_key*)ctx;
+    byte x[32];
+    byte y[32];
+    byte d[32];
+    word32 xLen = sizeof(x);
+    word32 yLen = sizeof(y);
+    word32 dLen = sizeof(d);
+    int ret = CRYPTOCB_UNAVAILABLE;
+
+    (void)devId;
+    if ((info != NULL) && (info->algo_type == WC_ALGO_TYPE_EXPORT_KEY) &&
+        (info->export_key.type == WC_PK_TYPE_ECDSA_SIGN)) {
+        g_exportCalls++;
+        g_inExportCb = 1;
+        ret = wc_ecc_export_private_raw(full, x, &xLen, y, &yLen, d, &dLen);
+        g_inExportCb = 0;
+        if (ret == 0) {
+            ret = wc_ecc_import_unsigned((ecc_key*)info->export_key.out, x, y,
+                d, ECC_SECP256R1);
+        }
+        wolfCose_ForceZero(d, sizeof(d));
+    }
+    return ret;
+}
+
+/* A device that cannot export keys. */
+static int test_no_export_cb(int devId, wc_CryptoInfo* info, void* ctx)
+{
+    (void)devId;
+    (void)ctx;
+    if ((info != NULL) && (info->algo_type == WC_ALGO_TYPE_EXPORT_KEY)) {
+        g_exportCalls++;
+    }
+    return CRYPTOCB_UNAVAILABLE;
+}
+
+/* A device whose key export fails outright. */
+static int test_hard_export_cb(int devId, wc_CryptoInfo* info, void* ctx)
+{
+    (void)devId;
+    (void)ctx;
+    return ((info != NULL) && (info->algo_type == WC_ALGO_TYPE_EXPORT_KEY)) ?
+        MEMORY_E : CRYPTOCB_UNAVAILABLE;
+}
+
+#ifdef WOLF_CRYPTO_CB_FIND
+static int test_export_find_cb(int devId, int algoType)
+{
+    /* The callback's own software export must not route back to it. */
+    return ((devId == INVALID_DEVID) && (algoType == WC_ALGO_TYPE_EXPORT_KEY) &&
+            (g_inExportCb == 0)) ? TEST_EXPORT_DEV_ID : devId;
+}
+#endif
+
+/* Encode a private-only key bound to devId. A public-only encode must match
+ * expected, or fail with WOLFCOSE_E_CRYPTO when expected is NULL. A full
+ * encode must fail with privErr, or succeed with x and y when withPoint is set
+ * and as {kty, crv, d} otherwise. Sizing exports no key material. */
+static void test_ec2_device_case(int devId, const byte* d, word32 dLen,
+    const uint8_t* expected, size_t expectedLen, int privErr, int withPoint,
+    const char* name)
+{
+    static uint8_t out[256];
+    ecc_key dev;
+    WOLFCOSE_KEY devCose;
+    size_t outLen = 0u;
+    size_t sizeLen = 0u;
+    int devInit = 0;
+    int calls;
+    int ret;
+
+    (void)wc_CoseKey_Init(&devCose);
+    ret = wc_ecc_init_ex(&dev, NULL, devId);
+    if (ret == 0) {
+        devInit = 1;
+        ret = wc_ecc_import_private_key_ex(d, dLen, NULL, 0u, &dev,
+            ECC_SECP256R1);
+    }
+    if (ret == 0) {
+        ret = wc_CoseKey_SetEcc(&devCose, WOLFCOSE_CRV_P256, &dev);
+    }
+    TEST_ASSERT((ret == 0) && (dev.type == ECC_PRIVATEKEY_ONLY), name);
+    if (ret == 0) {
+        calls = g_exportCalls;
+        ret = wc_CoseKey_EncodeSize_ex(&devCose, &sizeLen,
+            WOLFCOSE_KEY_PUBLIC_ONLY);
+        (void)wc_CoseKey_EncodeSize_ex(&devCose, &outLen, 0u);
+        (void)wc_CoseKey_EncodeSize(&devCose, &outLen);
+        TEST_ASSERT(g_exportCalls == calls, "key sizing exports no key material");
+        calls = g_exportCalls;
+        ret = wc_CoseKey_Encode_ex(&devCose, out, sizeof(out), &outLen,
+            WOLFCOSE_KEY_PUBLIC_ONLY);
+        TEST_ASSERT(g_exportCalls <= (calls + 1),
+                    "public encode asks a device at most once");
+        if (expected != NULL) {
+            TEST_ASSERT((ret == 0) && (outLen == expectedLen) &&
+                        (sizeLen == outLen) &&
+                        (XMEMCMP(out, expected, expectedLen) == 0), name);
+        }
+        else {
+            TEST_ASSERT(ret == WOLFCOSE_E_CRYPTO, name);
+        }
+        calls = g_exportCalls;
+        ret = wc_CoseKey_Encode_ex(&devCose, out, sizeof(out), &outLen, 0u);
+        TEST_ASSERT(g_exportCalls <= (calls + 2),
+                    "full encode asks a device once per component");
+        if (privErr != 0) {
+            TEST_ASSERT(ret == privErr, name);
+        }
+        else {
+            TEST_ASSERT((ret == 0) &&
+                        (wc_CoseKey_EncodeSize_ex(&devCose, &sizeLen, 0u) == 0)
+                        && (sizeLen == outLen) &&
+                        ((withPoint != 0) ? (outLen > expectedLen) :
+                                            (outLen < 64u)), name);
+        }
+    }
+    wc_CoseKey_Free(&devCose);
+    if (devInit != 0) {
+        (void)wc_ecc_free(&dev);
+    }
+}
+
+/* A private-only key bound to a device takes its public point from the
+ * device, and fails closed when the device cannot supply it. */
+static void test_cose_key_ec2_device_export(void)
+{
+    static uint8_t expected[256];
+    ecc_key full;
+    WOLFCOSE_KEY fullCose;
+    WC_RNG rng;
+    byte d[32];
+    word32 dLen = sizeof(d);
+    size_t expectedLen = 0u;
+    int rngInit = 0;
+    int fullInit = 0;
+    int registered = 0;
+    int ret;
+
+    TEST_LOG("  [Key encode private-only device key]\n");
+    (void)wc_CoseKey_Init(&fullCose);
+    /* wolfCrypt_Init() prepares the device table. */
+    ret = wolfCrypt_Init();
+    if (ret == 0) {
+        ret = wc_InitRng(&rng);
+    }
+    if (ret == 0) {
+        rngInit = 1;
+        ret = wc_ecc_init(&full);
+    }
+    if (ret == 0) {
+        fullInit = 1;
+        ret = wc_ecc_make_key(&rng, 32, &full);
+    }
+    if (ret == 0) {
+        ret = wc_ecc_export_private_only(&full, d, &dLen);
+    }
+    if (ret == 0) {
+        ret = wc_CryptoCb_RegisterDevice(TEST_EXPORT_DEV_ID,
+            test_export_key_cb, &full);
+    }
+    if (ret == 0) {
+        registered = 1;
+        ret = wc_CryptoCb_RegisterDevice(TEST_NO_EXPORT_DEV_ID,
+            test_no_export_cb, NULL);
+    }
+    if (ret == 0) {
+        registered = 2;
+        ret = wc_CryptoCb_RegisterDevice(TEST_HARD_EXPORT_DEV_ID,
+            test_hard_export_cb, NULL);
+    }
+    if (ret == 0) {
+        registered = 3;
+        ret = wc_CoseKey_SetEcc(&fullCose, WOLFCOSE_CRV_P256, &full);
+    }
+    if (ret == 0) {
+        ret = wc_CoseKey_Encode_ex(&fullCose, expected, sizeof(expected),
+            &expectedLen, WOLFCOSE_KEY_PUBLIC_ONLY);
+    }
+    TEST_ASSERT(ret == 0, "device key test setup");
+    if (ret == 0) {
+        test_ec2_device_case(TEST_EXPORT_DEV_ID, d, dLen, expected,
+            expectedLen, 0, 1,
+            "device private-only key exports its public point");
+        test_ec2_device_case(TEST_NO_EXPORT_DEV_ID, d, dLen, NULL, 0u,
+            WOLFCOSE_E_CRYPTO, 0,
+            "device key without a public point fails closed");
+        test_ec2_device_case(TEST_HARD_EXPORT_DEV_ID, d, dLen, NULL, 0u,
+            WOLFCOSE_E_CRYPTO, 0, "device export error is a crypto error");
+#ifdef WOLF_CRYPTO_CB_FIND
+        wc_CryptoCb_SetDeviceFindCb(test_export_find_cb);
+        test_ec2_device_case(INVALID_DEVID, d, dLen, expected, expectedLen,
+            0, 0, "finder-routed key exports its public point");
+        wc_CryptoCb_SetDeviceFindCb(NULL);
+#endif
+    }
+    wolfCose_ForceZero(d, sizeof(d));
+    wc_CoseKey_Free(&fullCose);
+    if (registered > 2) {
+        wc_CryptoCb_UnRegisterDevice(TEST_HARD_EXPORT_DEV_ID);
+    }
+    if (registered > 1) {
+        wc_CryptoCb_UnRegisterDevice(TEST_NO_EXPORT_DEV_ID);
+    }
+    if (registered > 0) {
+        wc_CryptoCb_UnRegisterDevice(TEST_EXPORT_DEV_ID);
+    }
+    if (fullInit != 0) {
+        (void)wc_ecc_free(&full);
+    }
+    if (rngInit != 0) {
+        (void)wc_FreeRng(&rng);
+    }
+    (void)wolfCrypt_Cleanup();
+}
+#endif
+
 #if defined(WOLFCOSE_HAVE_ES256) || defined(WOLFCOSE_HAVE_EDDSA)
 static void test_cose_key_decode_private_only(void)
 {
@@ -7441,10 +7672,17 @@ static void test_cose_key_decode_private_only(void)
         uint8_t fullKeyBuf[256];
         WOLFCOSE_CBOR_CTX enc = { 0 };
         WOLFCOSE_CBOR_CTX fullEnc = { 0 };
+        WOLFCOSE_CBOR_CTX halfEnc = { 0 };
+        ecc_key halfEcc;
+        uint8_t halfBuf[128];
+        int half;
 #ifndef WOLFCOSE_ECC_PRIVATE_IMPORT_ALWAYS_UNSUPPORTED
         uint8_t hash[32];
         uint8_t sig[80];
+        uint8_t reBuf[128];
         word32 sigLen = sizeof(sig);
+        size_t reLen;
+        size_t reSz;
         int verifyStatus = 0;
 #endif
         int ret;
@@ -7498,6 +7736,35 @@ static void test_cose_key_decode_private_only(void)
         wc_CBOR_EncodeInt(&fullEnc, WOLFCOSE_KEY_LABEL_D);
         wc_CBOR_EncodeBstr(&fullEnc, dBuf, dSz);
 
+        for (half = 0; half < 2; half++) {
+            (void)wc_CBOR_EncoderInit(&halfEnc, halfBuf, sizeof(halfBuf));
+            (void)wc_CBOR_EncodeMapStart(&halfEnc, 4);
+            (void)wc_CBOR_EncodeInt(&halfEnc, WOLFCOSE_KEY_LABEL_KTY);
+            (void)wc_CBOR_EncodeUint(&halfEnc, WOLFCOSE_KTY_EC2);
+            (void)wc_CBOR_EncodeInt(&halfEnc, WOLFCOSE_KEY_LABEL_CRV);
+            (void)wc_CBOR_EncodeUint(&halfEnc, WOLFCOSE_CRV_P256);
+            (void)wc_CBOR_EncodeInt(&halfEnc, (half == 0) ?
+                WOLFCOSE_KEY_LABEL_X : WOLFCOSE_KEY_LABEL_Y);
+            (void)wc_CBOR_EncodeBstr(&halfEnc, (half == 0) ? xBuf : yBuf,
+                (half == 0) ? xSz : ySz);
+            (void)wc_CBOR_EncodeInt(&halfEnc, WOLFCOSE_KEY_LABEL_D);
+            (void)wc_CBOR_EncodeBstr(&halfEnc, dBuf, dSz);
+            ret = wc_ecc_init(&halfEcc);
+            TEST_ASSERT(ret == 0, "ec2 one-coordinate key init");
+            (void)wc_CoseKey_Init(&key2);
+            (void)wc_CoseKey_SetEcc(&key2, WOLFCOSE_CRV_P256, &halfEcc);
+            ret = wc_CoseKey_Decode(&key2, halfBuf, halfEnc.idx);
+#ifdef WOLFCOSE_ECC_PRIVATE_IMPORT_ALWAYS_UNSUPPORTED
+            TEST_ASSERT(ret == WOLFCOSE_E_UNSUPPORTED,
+                        "ec2 one-coordinate private key backend rejected");
+#else
+            TEST_ASSERT((ret == WOLFCOSE_SUCCESS) && (key2.hasPrivate == 1),
+                        "ec2 private key with one coordinate imports d");
+#endif
+            wc_CoseKey_Free(&key2);
+            (void)wc_ecc_free(&halfEcc);
+        }
+
         (void)wc_CoseKey_Init(&key2);
         (void)wc_CoseKey_SetEcc(&key2, WOLFCOSE_CRV_P256, &eccKey2);
         ret = wc_CoseKey_Decode(&key2, keyBuf, enc.idx);
@@ -7525,6 +7792,38 @@ static void test_cose_key_decode_private_only(void)
                                  &verifyStatus, &eccKey);
         TEST_ASSERT(ret == 0 && verifyStatus == 1,
                     "ec2 private-only signature verifies");
+
+        reLen = 0u;
+        reSz = 0u;
+        ret = wc_CoseKey_Encode(&key2, reBuf, sizeof(reBuf), &reLen);
+        TEST_ASSERT((ret == WOLFCOSE_SUCCESS) && (reLen == enc.idx) &&
+                    (XMEMCMP(reBuf, keyBuf, reLen) == 0),
+                    "ec2 private-only key re-encodes as {kty,crv,d}");
+        ret = wc_CoseKey_EncodeSize_ex(&key2, &reSz, 0u);
+        TEST_ASSERT((ret == WOLFCOSE_SUCCESS) && (reSz == enc.idx),
+                    "ec2 private-only size query is exact");
+        ret = wc_CoseKey_Encode_ex(&key2, reBuf, sizeof(reBuf), &reLen,
+                                   WOLFCOSE_KEY_PUBLIC_ONLY);
+#if defined(WOLF_CRYPTO_CB) && defined(WOLF_CRYPTO_CB_EXPORT_KEY) && \
+    defined(WOLF_CRYPTO_CB_FIND)
+        /* With no finder to supply the point, the export itself fails. */
+        TEST_ASSERT(ret == WOLFCOSE_E_CRYPTO,
+                    "ec2 private-only key has no public encoding");
+#else
+        TEST_ASSERT(ret == WOLFCOSE_E_COSE_KEY_TYPE,
+                    "ec2 private-only key has no public encoding");
+#endif
+        ret = wc_CoseKey_EncodeSize_ex(&key2, &reSz,
+                                       WOLFCOSE_KEY_PUBLIC_ONLY);
+#if defined(WOLF_CRYPTO_CB) && defined(WOLF_CRYPTO_CB_EXPORT_KEY) && \
+    defined(WOLF_CRYPTO_CB_FIND)
+        /* A finder may supply the point, so only the encode can fail. */
+        TEST_ASSERT(ret == WOLFCOSE_SUCCESS,
+                    "ec2 private-only public size allows a finder");
+#else
+        TEST_ASSERT(ret == WOLFCOSE_E_COSE_KEY_TYPE,
+                    "ec2 private-only key has no public size");
+#endif
 #endif
 
 #ifdef WOLFCOSE_FORCE_FAILURE
@@ -32162,6 +32461,10 @@ int test_cose(void)
 #endif
 #if defined(WOLFCOSE_HAVE_ES256) || defined(WOLFCOSE_HAVE_EDDSA)
     test_cose_key_decode_private_only();
+#endif
+#if defined(WOLF_CRYPTO_CB) && defined(WOLF_CRYPTO_CB_EXPORT_KEY) && \
+    defined(WOLFCOSE_HAVE_ES256) && defined(WOLFCOSE_KEY_ENCODE)
+    test_cose_key_ec2_device_export();
 #endif
 #ifdef WOLFCOSE_HAVE_ES256
     test_cose_key_ecc_public_only();

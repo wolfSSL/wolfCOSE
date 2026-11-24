@@ -987,7 +987,16 @@ WOLFCOSE_API int wc_CoseKey_Encode(WOLFCOSE_KEY* key, uint8_t* out,
  * | WOLFCOSE_KEY_PUBLIC_ONLY | Emit the public half only: no `-4: d` for EC2
  *   or OKP, no `-3: d` / CRT factors for RSA, no `-2: priv` seed for an
  *   RFC 9964 AKP key. A symmetric key has no public half, so the whole key
- *   would be private material and WOLFCOSE_E_COSE_KEY_TYPE is returned. |
+ *   would be private material and WOLFCOSE_E_COSE_KEY_TYPE is returned. An
+ *   EC2 key that holds only d has no public half either and returns the
+ *   same error. |
+ *
+ * An EC2 key that holds only d, as decoded from {kty, crv, d}, encodes in
+ * that form without x and y. With WOLF_CRYPTO_CB_EXPORT_KEY, a d-only key
+ * bound to a device (devId set) is asked once for its public point and
+ * encodes with x and y; the call fails if the device cannot supply them. With
+ * WOLF_CRYPTO_CB_FIND as well, a WOLFCOSE_KEY_PUBLIC_ONLY request on any d-only
+ * key asks once, so a finder-routed device can supply the point.
  *
  * \param key     Key to encode.
  * \param out     Output buffer.
@@ -1056,9 +1065,9 @@ WOLFCOSE_API int wc_CoseKey_EncodeSize(const WOLFCOSE_KEY* key,
  * \brief Compute the exact encoded size wc_CoseKey_Encode_ex() would produce.
  *
  * Nothing is written and no key material is exported; only the component
- * lengths of the attached key are read. The result is exact, not an upper
- * bound, so it can be used to size a buffer or to reject an oversized key
- * before committing storage.
+ * lengths of the attached key are read. The result is exact whenever the
+ * matching encode succeeds, not an upper bound, so it can be used to size a
+ * buffer or to reject an oversized key before committing storage.
  *
  * \param key     Key to size.
  * \param outLen  Output: exact encoded size in bytes.
@@ -1124,6 +1133,8 @@ WOLFCOSE_API int wc_CoseKey_PeekInfo(const uint8_t* in, size_t inSz,
  *        key material is imported.
  *        An attached ECC object receiving private EC2 material must be
  *        freshly initialized, with no existing curve or key material.
+ *        RFC 9053 makes x and y optional in a private EC2 key; unless both
+ *        are present, only d is imported and a lone x or y is not used.
  *        When wolfCrypt's private importer uses an unsupported math layout
  *        or a non-transactional callback or hardware backend, private EC2
  *        decode returns WOLFCOSE_E_UNSUPPORTED before importing key
