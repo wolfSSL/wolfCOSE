@@ -14307,6 +14307,25 @@ static void test_cose_secret_zeroize(void)
     uint8_t prkEphY[66];
     uint8_t prkCek[16];
     size_t prkEphLen = 0u;
+    /* Other 32-byte key buffers are wiped too, so count every expected one. */
+    const size_t sendWipes = 1u
+#if defined(WOLFCOSE_KEY_WRAP)
+        + 1u
+#endif
+#if defined(WOLFCOSE_HPKE_0_KE_ENCRYPT)
+        + 1u
+#endif
+        ;
+    const size_t recvWipes = 1u
+#if defined(WOLFCOSE_KEY_WRAP)
+        + 1u
+#endif
+#if defined(WOLFCOSE_HPKE_0_KE_DECRYPT)
+        + 1u
+#endif
+        ;
+    /* A SHA-256-only build gives the HKDF PRK wipe the CEK's length. */
+    const size_t prkSharesCekLen = (WC_MAX_DIGEST_SIZE == 32) ? 1u : 0u;
 
     TEST_LOG("  [ECDH-ES secret zeroize (shared secret + CEK)]\n");
 
@@ -14336,7 +14355,8 @@ static void test_cose_secret_zeroize(void)
     TEST_ASSERT(ret == 0, "zeroize encrypt");
     TEST_ASSERT(wolfCose_TestZeroizeSawLen(secretLen) == 1,
                 "ecdh-es send scrubs shared secret on success");
-    TEST_ASSERT(wolfCose_TestZeroizeSawLen(cekLen) == 1,
+    TEST_ASSERT(wolfCose_TestZeroizeCountLen(cekLen) ==
+                (sendWipes + prkSharesCekLen),
                 "ecdh-es send scrubs CEK on success");
     TEST_ASSERT(wolfCose_TestZeroizeSawLen(WC_MAX_DIGEST_SIZE) == 1,
                 "ecdh-es send scrubs HKDF PRK on success");
@@ -14351,7 +14371,8 @@ static void test_cose_secret_zeroize(void)
     TEST_ASSERT(ret == 0, "zeroize decrypt");
     TEST_ASSERT(wolfCose_TestZeroizeSawLen(secretLen) == 1,
                 "ecdh-es recv scrubs shared secret on success");
-    TEST_ASSERT(wolfCose_TestZeroizeSawLen(cekLen) == 1,
+    TEST_ASSERT(wolfCose_TestZeroizeCountLen(cekLen) ==
+                (recvWipes + prkSharesCekLen),
                 "ecdh-es recv scrubs CEK on success");
     TEST_ASSERT(wolfCose_TestZeroizeSawLen(WC_MAX_DIGEST_SIZE) == 1,
                 "ecdh-es recv scrubs HKDF PRK on success");
