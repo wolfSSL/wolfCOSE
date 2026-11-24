@@ -529,6 +529,8 @@ int wc_CoseMac0_Create(const WOLFCOSE_KEY* key, int32_t alg,
     if (hmacInited != 0) {
         (void)wc_HmacFree(&hmac);
     }
+    /* wc_HmacFree does not clear the key-derived pads in every module. */
+    (void)wolfCose_ForceZero(&hmac, sizeof(hmac));
 #endif
     (void)wolfCose_ForceZero(tagBuf, sizeof(tagBuf));
     if (scratch != NULL) {
@@ -801,6 +803,8 @@ int wolfCose_Mac0_Verify_ex(const WOLFCOSE_KEY* key,
     if (hmacInited != 0) {
         (void)wc_HmacFree(&hmac);
     }
+    /* wc_HmacFree does not clear the key-derived pads in every module. */
+    (void)wolfCose_ForceZero(&hmac, sizeof(hmac));
 #endif
     (void)wolfCose_ForceZero(computedTag, sizeof(computedTag));
     if (scratch != NULL) {

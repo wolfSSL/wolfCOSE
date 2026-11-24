@@ -14100,6 +14100,98 @@ static int wolfCose_TestZeroizeSawLen(size_t len)
 }
 #endif /* WOLFCOSE_TEST_ZEROIZE_HOOK */
 
+#if defined(WOLFCOSE_TEST_ZEROIZE_HOOK) && defined(WOLFCOSE_HAVE_HMAC256) && \
+    defined(WOLFCOSE_MAC0_CREATE) && defined(WOLFCOSE_MAC0_VERIFY) && \
+    defined(WOLFCOSE_MAC_CREATE) && defined(WOLFCOSE_MAC_VERIFY)
+/* Every HMAC create and verify path scrubs its Hmac context, which holds
+ * key-derived pads, on success and on failure. */
+static void test_cose_hmac_context_zeroize(void)
+{
+    static const uint8_t keyBytes[32] = {
+        0x41u, 0x42u, 0x43u, 0x44u, 0x45u, 0x46u, 0x47u, 0x48u,
+        0x49u, 0x4Au, 0x4Bu, 0x4Cu, 0x4Du, 0x4Eu, 0x4Fu, 0x50u,
+        0x51u, 0x52u, 0x53u, 0x54u, 0x55u, 0x56u, 0x57u, 0x58u,
+        0x59u, 0x5Au, 0x5Bu, 0x5Cu, 0x5Du, 0x5Eu, 0x5Fu, 0x60u
+    };
+    static const uint8_t payload[] = { 0x70u, 0x71u, 0x72u };
+    static uint8_t scratch[300];
+    static uint8_t out[300];
+    WOLFCOSE_KEY key;
+    WOLFCOSE_RECIPIENT rcpt;
+    WOLFCOSE_HDR hdr;
+    const uint8_t* dec = NULL;
+    size_t decLen = 0;
+    size_t outLen = 0;
+    size_t shortLen = 0;
+    int ret;
+
+    TEST_LOG("  [HMAC context zeroize]\n");
+    (void)wc_CoseKey_Init(&key);
+    ret = wc_CoseKey_SetSymmetric(&key, keyBytes, sizeof(keyBytes));
+    TEST_ASSERT(ret == 0, "hmac zeroize key setup");
+
+    wolfCose_TestZeroizeReset();
+    ret = wc_CoseMac0_Create(&key, WOLFCOSE_ALG_HMAC_256_256, NULL, 0,
+        payload, sizeof(payload), NULL, 0, NULL, 0,
+        scratch, sizeof(scratch), out, sizeof(out), &outLen);
+    TEST_ASSERT((ret == 0) && (wolfCose_TestZeroizeSawLen(sizeof(Hmac)) == 1),
+                "mac0 create scrubs hmac context");
+    wolfCose_TestZeroizeReset();
+    ret = wc_CoseMac0_Verify(&key, out, outLen, NULL, 0, NULL, 0,
+        scratch, sizeof(scratch), &hdr, &dec, &decLen);
+    TEST_ASSERT((ret == 0) && (wolfCose_TestZeroizeSawLen(sizeof(Hmac)) == 1),
+                "mac0 verify scrubs hmac context");
+    if ((ret == 0) && (outLen > 0u)) {
+        out[outLen - 1u] ^= 0x01u;
+        wolfCose_TestZeroizeReset();
+        ret = wc_CoseMac0_Verify(&key, out, outLen, NULL, 0, NULL, 0,
+            scratch, sizeof(scratch), &hdr, &dec, &decLen);
+        TEST_ASSERT((ret != 0) &&
+                    (wolfCose_TestZeroizeSawLen(sizeof(Hmac)) == 1),
+                    "mac0 failed verify scrubs hmac context");
+        wolfCose_TestZeroizeReset();
+        ret = wc_CoseMac0_Create(&key, WOLFCOSE_ALG_HMAC_256_256, NULL, 0,
+            payload, sizeof(payload), NULL, 0, NULL, 0,
+            scratch, sizeof(scratch), out, outLen - 1u, &shortLen);
+        TEST_ASSERT((ret == WOLFCOSE_E_BUFFER_TOO_SMALL) &&
+                    (wolfCose_TestZeroizeSawLen(sizeof(Hmac)) == 1),
+                    "mac0 failed create scrubs hmac context");
+    }
+
+    rcpt.algId = WOLFCOSE_ALG_DIRECT;
+    rcpt.key = &key;
+    rcpt.kid = NULL;
+    rcpt.kidLen = 0;
+    wolfCose_TestZeroizeReset();
+    ret = wc_CoseMac_Create(&rcpt, 1, WOLFCOSE_ALG_HMAC_256_256,
+        payload, sizeof(payload), NULL, 0, NULL, 0,
+        scratch, sizeof(scratch), out, sizeof(out), &outLen);
+    TEST_ASSERT((ret == 0) && (wolfCose_TestZeroizeSawLen(sizeof(Hmac)) == 1),
+                "mac create scrubs hmac context");
+    wolfCose_TestZeroizeReset();
+    ret = wc_CoseMac_Verify(&rcpt, 0, out, outLen, NULL, 0, NULL, 0,
+        scratch, sizeof(scratch), &hdr, &dec, &decLen);
+    TEST_ASSERT((ret == 0) && (wolfCose_TestZeroizeSawLen(sizeof(Hmac)) == 1),
+                "mac verify scrubs hmac context");
+    wolfCose_TestZeroizeReset();
+    ret = wc_CoseMac_Verify(&rcpt, 0, out, outLen, NULL, 0, payload,
+        sizeof(payload), scratch, sizeof(scratch), &hdr, &dec, &decLen);
+    TEST_ASSERT((ret != 0) && (wolfCose_TestZeroizeSawLen(sizeof(Hmac)) == 1),
+                "mac failed verify scrubs hmac context");
+    if (outLen > 0u) {
+        wolfCose_TestZeroizeReset();
+        ret = wc_CoseMac_Create(&rcpt, 1, WOLFCOSE_ALG_HMAC_256_256,
+            payload, sizeof(payload), NULL, 0, NULL, 0,
+            scratch, sizeof(scratch), out, outLen - 1u, &shortLen);
+        TEST_ASSERT((ret == WOLFCOSE_E_BUFFER_TOO_SMALL) &&
+                    (wolfCose_TestZeroizeSawLen(sizeof(Hmac)) == 1),
+                    "mac failed create scrubs hmac context");
+    }
+
+    wc_CoseKey_Free(&key);
+}
+#endif /* ZEROIZE_HOOK && HMAC256 && MAC0 && MAC */
+
 #if defined(WOLFCOSE_TEST_ZEROIZE_HOOK) && defined(WOLFCOSE_ECDH_ES_DIRECT) && \
     defined(WOLFCOSE_HAVE_ES256) && defined(HAVE_HKDF)
 /* F5298 regression guard: the ECDH-ES send and receive paths must scrub their
@@ -31108,6 +31200,11 @@ int test_cose(void)
 #endif
     test_cose_key_encode_size_exact();
     test_cose_symmetric_attachment();
+#if defined(WOLFCOSE_TEST_ZEROIZE_HOOK) && defined(WOLFCOSE_HAVE_HMAC256) && \
+    defined(WOLFCOSE_MAC0_CREATE) && defined(WOLFCOSE_MAC0_VERIFY) && \
+    defined(WOLFCOSE_MAC_CREATE) && defined(WOLFCOSE_MAC_VERIFY)
+    test_cose_hmac_context_zeroize();
+#endif
 #if defined(WOLFCOSE_HAVE_EDDSA) || defined(WOLFCOSE_HAVE_ED448) || \
     (defined(WOLFCOSE_HAVE_RSAPSS) && defined(WOLFSSL_KEY_GEN)) || \
     defined(WOLFCOSE_HAVE_MLDSA)
