@@ -14098,7 +14098,94 @@ static int wolfCose_TestZeroizeSawLen(size_t len)
     }
     return found;
 }
+
+static size_t wolfCose_TestZeroizeCountLen(size_t len)
+{
+    size_t i;
+    size_t count = 0;
+    for (i = 0; i < g_zeroizeCount; i++) {
+        if (g_zeroizeLens[i] == len) {
+            count++;
+        }
+    }
+    return count;
+}
 #endif /* WOLFCOSE_TEST_ZEROIZE_HOOK */
+
+#if defined(WOLFCOSE_TEST_ZEROIZE_HOOK) && defined(WOLFCOSE_KEY_WRAP) && \
+    defined(WOLFCOSE_HAVE_AESGCM) && defined(WOLFCOSE_ENCRYPT_ENCRYPT) && \
+    defined(WOLFCOSE_ENCRYPT_DECRYPT)
+/* AES key wrap scrubs its KEK schedule in addition to the content cipher
+ * context, so each direction wipes at least two Aes objects. */
+static void test_cose_key_wrap_context_zeroize(void)
+{
+    static const uint8_t kek[16] = {
+        0x61u, 0x62u, 0x63u, 0x64u, 0x65u, 0x66u, 0x67u, 0x68u,
+        0x69u, 0x6Au, 0x6Bu, 0x6Cu, 0x6Du, 0x6Eu, 0x6Fu, 0x70u
+    };
+    static const uint8_t wrongKek[16] = {
+        0x71u, 0x72u, 0x73u, 0x74u, 0x75u, 0x76u, 0x77u, 0x78u,
+        0x79u, 0x7Au, 0x7Bu, 0x7Cu, 0x7Du, 0x7Eu, 0x7Fu, 0x80u
+    };
+    static const uint8_t iv[12] = { 0u };
+    static const uint8_t payload[] = { 0x01u, 0x02u, 0x03u };
+    static uint8_t scratch[512];
+    static uint8_t out[512];
+    static uint8_t plain[64];
+    WOLFCOSE_KEY key;
+    WOLFCOSE_KEY wrongKey;
+    WOLFCOSE_RECIPIENT rcpt;
+    WOLFCOSE_HDR hdr;
+    WC_RNG rng;
+    size_t outLen = 0;
+    size_t plainLen = 0;
+    int ret;
+
+    TEST_LOG("  [Key wrap context zeroize]\n");
+    (void)wc_CoseKey_Init(&key);
+    (void)wc_CoseKey_Init(&wrongKey);
+    ret = wc_InitRng(&rng);
+    TEST_ASSERT(ret == 0, "key wrap zeroize rng");
+    if (ret == 0) {
+        ret = wc_CoseKey_SetSymmetric(&key, kek, sizeof(kek));
+        TEST_ASSERT(ret == 0, "key wrap zeroize key setup");
+        rcpt.algId = WOLFCOSE_ALG_A128KW;
+        rcpt.key = &key;
+        rcpt.kid = NULL;
+        rcpt.kidLen = 0;
+        wolfCose_TestZeroizeReset();
+        ret = wc_CoseEncrypt_Encrypt(&rcpt, 1, WOLFCOSE_ALG_A128GCM,
+            iv, sizeof(iv), payload, sizeof(payload), NULL, 0, NULL, 0,
+            scratch, sizeof(scratch), out, sizeof(out), &outLen, &rng);
+        TEST_ASSERT((ret == 0) &&
+                    (wolfCose_TestZeroizeCountLen(sizeof(Aes)) >= 2u),
+                    "key wrap scrubs the KEK cipher context");
+        wolfCose_TestZeroizeReset();
+        ret = wc_CoseEncrypt_Decrypt(&rcpt, 0, out, outLen, NULL, 0, NULL, 0,
+            scratch, sizeof(scratch), &hdr, plain, sizeof(plain), &plainLen);
+        TEST_ASSERT((ret == 0) &&
+                    (wolfCose_TestZeroizeCountLen(sizeof(Aes)) >= 2u),
+                    "key unwrap scrubs the KEK cipher context");
+        if (ret == 0) {
+            ret = wc_CoseKey_SetSymmetric(&wrongKey, wrongKek,
+                sizeof(wrongKek));
+        }
+        if (ret == 0) {
+            rcpt.key = &wrongKey;
+            wolfCose_TestZeroizeReset();
+            ret = wc_CoseEncrypt_Decrypt(&rcpt, 0, out, outLen, NULL, 0,
+                NULL, 0, scratch, sizeof(scratch), &hdr, plain,
+                sizeof(plain), &plainLen);
+            TEST_ASSERT((ret != 0) &&
+                        (wolfCose_TestZeroizeCountLen(sizeof(Aes)) >= 1u),
+                        "failed key unwrap scrubs the KEK cipher context");
+        }
+        (void)wc_FreeRng(&rng);
+    }
+    wc_CoseKey_Free(&wrongKey);
+    wc_CoseKey_Free(&key);
+}
+#endif /* ZEROIZE_HOOK && KEY_WRAP && AESGCM && ENCRYPT */
 
 #if defined(WOLFCOSE_TEST_ZEROIZE_HOOK) && defined(WOLFCOSE_HAVE_HMAC256) && \
     defined(WOLFCOSE_MAC0_CREATE) && defined(WOLFCOSE_MAC0_VERIFY) && \
@@ -31221,6 +31308,11 @@ int test_cose(void)
 #endif
     test_cose_key_encode_size_exact();
     test_cose_symmetric_attachment();
+#if defined(WOLFCOSE_TEST_ZEROIZE_HOOK) && defined(WOLFCOSE_KEY_WRAP) && \
+    defined(WOLFCOSE_HAVE_AESGCM) && defined(WOLFCOSE_ENCRYPT_ENCRYPT) && \
+    defined(WOLFCOSE_ENCRYPT_DECRYPT)
+    test_cose_key_wrap_context_zeroize();
+#endif
 #if defined(WOLFCOSE_TEST_ZEROIZE_HOOK) && defined(WOLFCOSE_HAVE_HMAC256) && \
     defined(WOLFCOSE_MAC0_CREATE) && defined(WOLFCOSE_MAC0_VERIFY) && \
     defined(WOLFCOSE_MAC_CREATE) && defined(WOLFCOSE_MAC_VERIFY)

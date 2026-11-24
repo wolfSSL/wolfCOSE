@@ -163,8 +163,11 @@ int wc_CoseEncrypt_Encrypt(const WOLFCOSE_RECIPIENT* recipients,
     uint8_t recipientProtectedBuf[WOLFCOSE_PROTECTED_HDR_MAX];
     size_t recipientProtectedLen = 0;
     size_t encStructLen = 0;
-#if defined(WOLFCOSE_HAVE_AESGCM) || defined(WOLFCOSE_HAVE_AESCCM)
+#if defined(WOLFCOSE_HAVE_AESGCM) || defined(WOLFCOSE_HAVE_AESCCM) || \
+    defined(WOLFCOSE_KEY_WRAP)
     Aes aes;
+#endif
+#if defined(WOLFCOSE_HAVE_AESGCM) || defined(WOLFCOSE_HAVE_AESCCM)
     int aesInited = 0;
 #endif
     size_t keyLen = 0;
@@ -722,11 +725,19 @@ int wc_CoseEncrypt_Encrypt(const WOLFCOSE_RECIPIENT* recipients,
 #endif
 #if defined(WOLFCOSE_KEY_WRAP)
             if (useKeyWrap != 0) {
+                /* The content cipher is done; reuse its Aes for the KEK. */
+#if defined(WOLFCOSE_HAVE_AESGCM) || defined(WOLFCOSE_HAVE_AESCCM)
+                if (aesInited != 0) {
+                    (void)wc_AesFree(&aes);
+                    (void)wolfCose_ForceZero(&aes, sizeof(aes));
+                    aesInited = 0;
+                }
+#endif
                 ret = wolfCose_KeyWrap(recipients[i].algId,
                                         recipients[i].key,
                                         cekKeyWrap, keyLen,
                                         wrappedCek, sizeof(wrappedCek),
-                                        &wrappedCekLen);
+                                        &wrappedCekLen, &aes);
                 if (ret == WOLFCOSE_SUCCESS) {
                     ret = wc_CBOR_EncodeBstr(&ctx, wrappedCek, wrappedCekLen);
                 }
@@ -805,8 +816,11 @@ int wc_CoseEncrypt_Decrypt(const WOLFCOSE_RECIPIENT* recipient,
     size_t recipientsCount = 0;
     size_t recipientsCountBound = 0u;
     size_t i;
-#if defined(WOLFCOSE_HAVE_AESGCM) || defined(WOLFCOSE_HAVE_AESCCM)
+#if defined(WOLFCOSE_HAVE_AESGCM) || defined(WOLFCOSE_HAVE_AESCCM) || \
+    defined(WOLFCOSE_KEY_WRAP)
     Aes aes;
+#endif
+#if defined(WOLFCOSE_HAVE_AESGCM) || defined(WOLFCOSE_HAVE_AESCCM)
     int aesInited = 0;
 #endif
     int32_t alg = 0;
@@ -1468,7 +1482,7 @@ int wc_CoseEncrypt_Decrypt(const WOLFCOSE_RECIPIENT* recipient,
             ret = wolfCose_KeyUnwrap(recipientAlgId, recipient->key,
                                       wrappedCekData, wrappedCekLen,
                                       cekKeyWrap, sizeof(cekKeyWrap),
-                                      &unwrappedCekLen);
+                                      &unwrappedCekLen, &aes);
         }
         if ((ret == WOLFCOSE_SUCCESS) && (unwrappedCekLen != keyLen)) {
             ret = WOLFCOSE_E_COSE_KEY_TYPE;

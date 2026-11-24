@@ -24,7 +24,8 @@
 #include <wolfcose/wolfcose.h>
 #include <wolfssl/wolfcrypt/error-crypt.h>
 #include <wolfssl/wolfcrypt/hash.h>
-#if defined(WOLFCOSE_HAVE_AESGCM) || defined(WOLFCOSE_HAVE_AESCCM)
+#if defined(WOLFCOSE_HAVE_AESGCM) || defined(WOLFCOSE_HAVE_AESCCM) || \
+    defined(WOLFCOSE_KEY_WRAP)
     #include <wolfssl/wolfcrypt/aes.h>
 #endif
 #if defined(WOLFCOSE_HAVE_HMAC)
@@ -747,12 +748,14 @@ WOLFCOSE_LOCAL int wolfCose_KeyWrapKeySize(int32_t alg, size_t* keySz);
 /* KeyWrap -- defined in wolfcose_recipient.c */
 WOLFCOSE_LOCAL int wolfCose_KeyWrap(int32_t alg, const WOLFCOSE_KEY* kek,
                              const uint8_t* cek, size_t cekLen,
-                             uint8_t* out, size_t outSz, size_t* outLen);
+                             uint8_t* out, size_t outSz, size_t* outLen,
+                             Aes* aes);
 
 /* KeyUnwrap -- defined in wolfcose_recipient.c */
 WOLFCOSE_LOCAL int wolfCose_KeyUnwrap(int32_t alg, const WOLFCOSE_KEY* kek,
                                const uint8_t* wrappedCek, size_t wrappedLen,
-                               uint8_t* cekOut, size_t cekOutSz, size_t* cekLen);
+                               uint8_t* cekOut, size_t cekOutSz, size_t* cekLen,
+                               Aes* aes);
 
 /* IsKeyWrapAlg -- defined in wolfcose_recipient.c */
 WOLFCOSE_LOCAL int wolfCose_IsKeyWrapAlg(int32_t alg);
