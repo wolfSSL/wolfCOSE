@@ -548,6 +548,10 @@ int wc_CoseEncrypt0_Decrypt(const WOLFCOSE_KEY* key,
         }
         else {
             ret = wc_CBOR_DecodeBstr(&ctx, &ciphertext, &ciphertextLen);
+            /* A message with its own payload must not also take a detached one. */
+            if ((ret == WOLFCOSE_SUCCESS) && (detachedCt != NULL)) {
+                ret = WOLFCOSE_E_INVALID_ARG;
+            }
         }
     }
 
@@ -1014,6 +1018,10 @@ int wc_CoseHpkeEncrypt0_Decrypt(const WOLFCOSE_KEY* recipientKey,
             }
         }
         else if (item.majorType == WOLFCOSE_CBOR_BSTR) {
+            /* A message with its own payload must not also take a detached one. */
+            if (detachedCt != NULL) {
+                ret = WOLFCOSE_E_INVALID_ARG;
+            }
             ciphertext = item.data;
             ciphertextLen = item.dataLen;
         }

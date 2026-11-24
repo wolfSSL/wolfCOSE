@@ -663,6 +663,10 @@ int wolfCose_Mac0_Verify_ex(const WOLFCOSE_KEY* key,
         else {
             ret = wolfCose_CBOR_DecodeBstr_ex(&ctx, &payloadData,
                 &payloadDataLen, flags);
+            /* A message with its own payload must not also take a detached one. */
+            if ((ret == WOLFCOSE_SUCCESS) && (detachedPayload != NULL)) {
+                ret = WOLFCOSE_E_INVALID_ARG;
+            }
             if (ret == WOLFCOSE_SUCCESS) {
                 verifyPayload = payloadData;
                 verifyPayloadLen = payloadDataLen;

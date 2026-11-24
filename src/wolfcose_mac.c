@@ -505,6 +505,10 @@ int wc_CoseMac_Verify(const WOLFCOSE_RECIPIENT* recipient,
             }
         }
         else if (item.majorType == WOLFCOSE_CBOR_BSTR) {
+            /* A message with its own payload must not also take a detached one. */
+            if (detachedPayload != NULL) {
+                ret = WOLFCOSE_E_INVALID_ARG;
+            }
             payloadData = item.data;
             payloadDataLen = item.dataLen;
             verifyPayload = payloadData;

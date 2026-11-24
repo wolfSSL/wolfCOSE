@@ -2405,6 +2405,12 @@ static void test_cose_sign1_eddsa(void)
                     memcmp(decPayload, payload, decPayloadLen) == 0,
                     "sign1 ed25519 payload match");
         TEST_ASSERT(hdr.alg == WOLFCOSE_ALG_ED25519, "sign1 ed25519 hdr alg");
+        ret = wc_CoseSign1_Verify(&signKey, out, outLen, out, outLen,
+            NULL, 0, scratch, sizeof(scratch),
+            &hdr, &decPayload, &decPayloadLen);
+        TEST_ASSERT(ret == WOLFCOSE_E_INVALID_ARG,
+                    "sign1 attached message rejects detached payload");
+        ret = 0;
     }
 
 #if defined(WOLFCOSE_COUNTERSIGN_SIGN) && \
@@ -2655,6 +2661,11 @@ static void test_cose_encrypt0_a128gcm(void)
                 "enc0 a128gcm payload match");
     TEST_ASSERT(hdr.alg == WOLFCOSE_ALG_A128GCM, "enc0 a128gcm hdr alg");
     TEST_ASSERT(hdr.ivLen == sizeof(iv), "enc0 a128gcm hdr iv");
+    ret = wc_CoseEncrypt0_Decrypt(&key, out, outLen, out, outLen, NULL, 0,
+        scratch, sizeof(scratch), &hdr,
+        plaintext, sizeof(plaintext), &plaintextLen);
+    TEST_ASSERT(ret == WOLFCOSE_E_INVALID_ARG,
+                "enc0 attached message rejects detached ciphertext");
 
     /* Tampered ciphertext should fail */
     /* empty-brace-scan: allow - test-local temporary scope */
@@ -6091,6 +6102,10 @@ static void test_cose_mac0_hmac256(void)
                 memcmp(decPayload, payload, decPayloadLen) == 0,
                 "mac0 hmac256 payload match");
     TEST_ASSERT(hdr.alg == WOLFCOSE_ALG_HMAC_256_256, "mac0 hmac256 hdr alg");
+    ret = wc_CoseMac0_Verify(&key, out, outLen, out, outLen, NULL, 0,
+        scratch, sizeof(scratch), &hdr, &decPayload, &decPayloadLen);
+    TEST_ASSERT(ret == WOLFCOSE_E_INVALID_ARG,
+                "mac0 attached message rejects detached payload");
 
     /* Verify with wrong key should fail */
     /* empty-brace-scan: allow - test-local temporary scope */
@@ -10616,6 +10631,10 @@ static void test_cose_sign_multi_signer(void)
         scratch, sizeof(scratch), &hdr, &decPayload, &decPayloadLen);
     TEST_ASSERT(ret == WOLFCOSE_E_CBOR_MALFORMED,
                 "sign empty signatures array is malformed");
+    ret = wc_CoseSign_Verify(&key1, 0, out, outLen, out, outLen, NULL, 0,
+        scratch, sizeof(scratch), &hdr, &decPayload, &decPayloadLen);
+    TEST_ASSERT(ret == WOLFCOSE_E_INVALID_ARG,
+                "sign attached message rejects detached payload");
 
     /* Cleanup */
     wc_CoseKey_Free(&key1);
@@ -11523,6 +11542,11 @@ static void test_cose_encrypt_multi_recipient(void)
         plaintext, sizeof(plaintext), &plaintextLen);
     TEST_ASSERT(ret == WOLFCOSE_E_CBOR_MALFORMED,
                 "encrypt empty recipients array is malformed");
+    ret = wc_CoseEncrypt_Decrypt(&recipients[0], 0, out, outLen,
+        out, outLen, NULL, 0, scratch, sizeof(scratch), &hdr,
+        plaintext, sizeof(plaintext), &plaintextLen);
+    TEST_ASSERT(ret == WOLFCOSE_E_INVALID_ARG,
+                "encrypt attached message rejects detached ciphertext");
 
     wc_CoseKey_Free(&key1);
     wc_CoseKey_Free(&key2);
@@ -11789,6 +11813,16 @@ static void test_cose_hpke_encrypt0(void)
         TEST_ASSERT(ret == WOLFCOSE_SUCCESS, "hpke encrypt0 decrypt");
         TEST_ASSERT(plaintextLen == (sizeof(payload) - 1u),
                     "hpke encrypt0 payload length");
+        ret = wc_CoseHpkeEncrypt0_Decrypt(&recipientKey, out, outLen,
+            out, outLen, aad, sizeof(aad) - 1u,
+            scratch, sizeof(scratch), &hdr,
+            plaintext, sizeof(plaintext), &plaintextLen);
+        TEST_ASSERT(ret == WOLFCOSE_E_INVALID_ARG,
+                    "hpke encrypt0 attached message rejects detached ciphertext");
+        ret = wc_CoseHpkeEncrypt0_Decrypt(&recipientKey, out, outLen,
+            NULL, 0u, aad, sizeof(aad) - 1u,
+            scratch, sizeof(scratch), &hdr,
+            plaintext, sizeof(plaintext), &plaintextLen);
         TEST_ASSERT(memcmp(plaintext, payload, plaintextLen) == 0,
                     "hpke encrypt0 payload matches");
         TEST_ASSERT(hdr.alg == WOLFCOSE_ALG_HPKE_0,
@@ -15975,6 +16009,10 @@ static void test_cose_mac_multi_recipient(void)
         scratch, sizeof(scratch), &hdr, &decPayload, &decPayloadLen);
     TEST_ASSERT(ret == WOLFCOSE_E_CBOR_MALFORMED,
                 "mac empty recipients array is malformed");
+    ret = wc_CoseMac_Verify(&recipients[0], 0, out, outLen, out, outLen,
+        NULL, 0, scratch, sizeof(scratch), &hdr, &decPayload, &decPayloadLen);
+    TEST_ASSERT(ret == WOLFCOSE_E_INVALID_ARG,
+                "mac attached message rejects detached payload");
 
     wc_CoseKey_Free(&key1);
     wc_CoseKey_Free(&key2);
