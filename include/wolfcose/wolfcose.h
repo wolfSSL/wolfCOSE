@@ -326,6 +326,8 @@ extern "C" {
 
 /**
  * \brief CBOR encoder/decoder context. Zero-copy cursor over a buffer.
+ *
+ * A public encode or decode call that fails leaves idx unchanged.
  */
 typedef struct WOLFCOSE_CBOR_CTX {
     uint8_t*       buf;   /**< Mutable buffer pointer (encode output) */
@@ -753,8 +755,8 @@ WOLFCOSE_API int wc_CBOR_Skip(WOLFCOSE_CBOR_CTX* ctx);
  * \param data     Output: pointer to the first byte of the skipped item.
  * \param dataLen  Output: encoded length of the skipped item.
  * \return WOLFCOSE_SUCCESS, WOLFCOSE_E_CBOR_MALFORMED for invalid UTF-8,
- *         or another negative error code. On failure the outputs are untouched
- *         and ctx->idx may have advanced, as with wc_CBOR_Skip().
+ *         or another negative error code. On failure the outputs and
+ *         ctx->idx are unchanged.
  */
 WOLFCOSE_API int wc_CBOR_SkipItem(WOLFCOSE_CBOR_CTX* ctx,
                                    const uint8_t** data, size_t* dataLen);
@@ -777,11 +779,11 @@ typedef struct WOLFCOSE_CBOR_LABEL {
 /**
  * \brief Decode a map label that may be an integer or a text string.
  *
- * Consumes one CBOR head. Major types 0 and 1 populate label->val with isText
- * 0; major type 3 consumes the text and populates label->text / label->textLen
- * with isText 1 and no copy. A byte string is fully consumed and rejected with
- * WOLFCOSE_E_CBOR_TYPE. For a tag or container, only its head is consumed; use
- * wc_CBOR_Skip() instead when the complete item must be skipped.
+ * On success, major types 0 and 1 populate label->val with isText 0; major
+ * type 3 consumes the text and populates label->text / label->textLen with
+ * isText 1 and no copy. On failure, including WOLFCOSE_E_CBOR_TYPE for a byte
+ * string, tag or container, ctx->idx is unchanged; call wc_CBOR_Skip() when
+ * the rejected item must be discarded.
  *
  * \param ctx    Decoder context.
  * \param label  Output: decoded label.

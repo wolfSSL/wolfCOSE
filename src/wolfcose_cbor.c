@@ -266,6 +266,7 @@ int wolfCose_CBOR_DecodeHead_ex(WOLFCOSE_CBOR_CTX* ctx,
     uint8_t ib;
     uint8_t ai;
     size_t remaining;
+    size_t start;
 
     if ((ctx == NULL) || (ctx->cbuf == NULL) || (item == NULL) ||
         (WOLFCOSE_COSE_DECODE_FLAGS_VALID(decodeFlags) == 0)) {
@@ -275,6 +276,7 @@ int wolfCose_CBOR_DecodeHead_ex(WOLFCOSE_CBOR_CTX* ctx,
         ret = WOLFCOSE_E_CBOR_MALFORMED;
     }
     else {
+        start = ctx->idx;
         ib = ctx->cbuf[ctx->idx];
         ctx->idx++;
 
@@ -378,6 +380,10 @@ int wolfCose_CBOR_DecodeHead_ex(WOLFCOSE_CBOR_CTX* ctx,
                 }
             }
         }
+        /* A failed decode leaves the cursor where it started. */
+        if (ret != WOLFCOSE_SUCCESS) {
+            ctx->idx = start;
+        }
     }
     return ret;
 }
@@ -428,9 +434,16 @@ static int wolfCose_CBOR_EncodeBytes(WOLFCOSE_CBOR_CTX* ctx,
         ret = WOLFCOSE_E_INVALID_ARG;
     }
     else {
+        size_t start = 0u;
+
+        if (ctx != NULL) {
+            start = ctx->idx;
+        }
         ret = wolfCose_CBOR_EncodeHead(ctx, majorType, (uint64_t)len);
         if (ret == WOLFCOSE_SUCCESS) {
             if (len > (ctx->bufSz - ctx->idx)) {
+                /* Leave no dangling head behind a failed write. */
+                ctx->idx = start;
                 ret = WOLFCOSE_E_BUFFER_TOO_SMALL;
             }
             else {
@@ -597,6 +610,8 @@ int wolfCose_CBOR_DecodeUint_ex(WOLFCOSE_CBOR_CTX* ctx, uint64_t* val,
         ret = WOLFCOSE_E_INVALID_ARG;
     }
     else {
+        size_t start = ctx->idx;
+
         ret = wolfCose_CBOR_DecodeHead_ex(ctx, &item, decodeFlags);
         if (ret == WOLFCOSE_SUCCESS) {
             if (item.majorType != WOLFCOSE_CBOR_UINT) {
@@ -605,6 +620,9 @@ int wolfCose_CBOR_DecodeUint_ex(WOLFCOSE_CBOR_CTX* ctx, uint64_t* val,
             else {
                 *val = item.val;
             }
+        }
+        if (ret != WOLFCOSE_SUCCESS) {
+            ctx->idx = start;
         }
     }
     return ret;
@@ -625,6 +643,8 @@ int wolfCose_CBOR_DecodeInt_ex(WOLFCOSE_CBOR_CTX* ctx, int64_t* val,
         ret = WOLFCOSE_E_INVALID_ARG;
     }
     else {
+        size_t start = ctx->idx;
+
         ret = wolfCose_CBOR_DecodeHead_ex(ctx, &item, decodeFlags);
         if (ret == WOLFCOSE_SUCCESS) {
             if (item.majorType == WOLFCOSE_CBOR_UINT) {
@@ -648,6 +668,9 @@ int wolfCose_CBOR_DecodeInt_ex(WOLFCOSE_CBOR_CTX* ctx, int64_t* val,
                 ret = WOLFCOSE_E_CBOR_TYPE;
             }
         }
+        if (ret != WOLFCOSE_SUCCESS) {
+            ctx->idx = start;
+        }
     }
     return ret;
 }
@@ -669,6 +692,8 @@ static int wolfCose_CBOR_DecodeBytes_ex(WOLFCOSE_CBOR_CTX* ctx,
         ret = WOLFCOSE_E_INVALID_ARG;
     }
     else {
+        size_t start = ctx->idx;
+
         ret = wolfCose_CBOR_DecodeHead_ex(ctx, &item, decodeFlags);
         if (ret == WOLFCOSE_SUCCESS) {
             if (item.majorType != majorType) {
@@ -678,6 +703,9 @@ static int wolfCose_CBOR_DecodeBytes_ex(WOLFCOSE_CBOR_CTX* ctx,
                 *data = item.data;
                 *dataLen = item.dataLen;
             }
+        }
+        if (ret != WOLFCOSE_SUCCESS) {
+            ctx->idx = start;
         }
     }
     return ret;
@@ -720,6 +748,8 @@ static int wolfCose_CBOR_DecodeContainerStart_ex(WOLFCOSE_CBOR_CTX* ctx,
         ret = WOLFCOSE_E_INVALID_ARG;
     }
     else {
+        size_t start = ctx->idx;
+
         ret = wolfCose_CBOR_DecodeHead_ex(ctx, &item, decodeFlags);
         if (ret == WOLFCOSE_SUCCESS) {
             size_t remaining = ctx->bufSz - ctx->idx;
@@ -740,6 +770,9 @@ static int wolfCose_CBOR_DecodeContainerStart_ex(WOLFCOSE_CBOR_CTX* ctx,
             else {
                 *count = (size_t)item.val;
             }
+        }
+        if (ret != WOLFCOSE_SUCCESS) {
+            ctx->idx = start;
         }
     }
     return ret;
@@ -779,6 +812,8 @@ int wolfCose_CBOR_DecodeTag_ex(WOLFCOSE_CBOR_CTX* ctx, uint64_t* tag,
         ret = WOLFCOSE_E_INVALID_ARG;
     }
     else {
+        size_t start = ctx->idx;
+
         ret = wolfCose_CBOR_DecodeHead_ex(ctx, &item, decodeFlags);
         if (ret == WOLFCOSE_SUCCESS) {
             if (item.majorType != WOLFCOSE_CBOR_TAG) {
@@ -787,6 +822,9 @@ int wolfCose_CBOR_DecodeTag_ex(WOLFCOSE_CBOR_CTX* ctx, uint64_t* tag,
             else {
                 *tag = item.val;
             }
+        }
+        if (ret != WOLFCOSE_SUCCESS) {
+            ctx->idx = start;
         }
     }
     return ret;
@@ -814,6 +852,8 @@ int wolfCose_CBOR_Skip_ex(WOLFCOSE_CBOR_CTX* ctx, uint32_t decodeFlags)
     else {
         unsigned int depth = 0u;
         size_t remaining = 1; /* Start: need to skip 1 item */
+        size_t start = ctx->idx;
+
         ret = WOLFCOSE_SUCCESS;
 
         while ((remaining > 0u) && (ret == WOLFCOSE_SUCCESS)) {
@@ -875,6 +915,9 @@ int wolfCose_CBOR_Skip_ex(WOLFCOSE_CBOR_CTX* ctx, uint32_t decodeFlags)
                 remaining = stack[depth];
             }
         }
+        if (ret != WOLFCOSE_SUCCESS) {
+            ctx->idx = start;
+        }
     }
     return ret;
 }
@@ -916,6 +959,8 @@ int wolfCose_CBOR_DecodeLabel_ex(WOLFCOSE_CBOR_CTX* ctx,
         ret = WOLFCOSE_E_INVALID_ARG;
     }
     else {
+        size_t start = ctx->idx;
+
         ret = wolfCose_CBOR_DecodeHead_ex(ctx, &item, decodeFlags);
         if (ret == WOLFCOSE_SUCCESS) {
             label->val = 0;
@@ -950,6 +995,9 @@ int wolfCose_CBOR_DecodeLabel_ex(WOLFCOSE_CBOR_CTX* ctx,
                 /* RFC 9052: label = int / tstr, nothing else. */
                 ret = WOLFCOSE_E_CBOR_TYPE;
             }
+        }
+        if (ret != WOLFCOSE_SUCCESS) {
+            ctx->idx = start;
         }
     }
     return ret;
