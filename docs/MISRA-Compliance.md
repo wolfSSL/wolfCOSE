@@ -158,6 +158,12 @@ The following clang-tidy checks are suppressed in the MISRA 2023 workflow. GCC s
 
 **Justification:** Demos and test harnesses print human-readable status and PASS/FAIL to the console with `printf`/`fprintf`; the ignored return value (Rule 17.7) is part of the same console-output use. A real integration replaces this one call with a platform output routine. Library code under `src/` uses no standard I/O.
 
+### Rule 10.3: Text literals in byte arrays
+
+**Location:** `examples/`, `tests/`.
+
+**Justification:** Demos and tests initialise `uint8_t` payload, key identifier and label arrays from string literals so the text stays readable. The stored bytes are the same as an explicit hex list, and the wolfCOSE APIs take them as opaque byte strings. Library code under `src/` and `include/` uses hex byte lists for every such constant. The MISRA workflow runs `scripts/check_byte_arrays.py` over every `src/*.c` translation unit under the analysis configuration; it reads clang's AST, where a string literal that initializes an array takes that array's type, and fails on any literal whose element type resolves through typedefs to `unsigned char` or `signed char`, however the declaration is spelled. It also fails if clang cannot parse a unit.
+
 ### Rule 15.5: Multiple return / single point of exit
 
 **Location:** `examples/`, `tests/`.
