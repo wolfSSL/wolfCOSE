@@ -196,6 +196,24 @@ static int test_cose_countersign_roundtrip(WOLFCOSE_KEY* signKey,
         }
     }
     if (ret == WOLFCOSE_SUCCESS) {
+        static union {
+            WOLFCOSE_HDR hdr;
+            uint8_t bytes[sizeof(WOLFCOSE_HDR) + 64u];
+        } overlay;
+        int aliasRet;
+
+        aliasRet = wc_Cose_VerifyCounterSignature(verifyKey, 0u,
+            out, outLen, NULL, 0u, NULL, 0u,
+            overlay.bytes, sizeof(overlay.bytes), &overlay.hdr);
+        TEST_ASSERT(aliasRet == WOLFCOSE_E_INVALID_ARG,
+                    "countersignature verify rejects header inside scratch");
+        aliasRet = wc_Cose_VerifyCounterSignature(verifyKey, 0u,
+            out, outLen, NULL, 0u, NULL, 0u,
+            &overlay.bytes[1], sizeof(overlay.bytes) - 1u, &overlay.hdr);
+        TEST_ASSERT(aliasRet == WOLFCOSE_E_INVALID_ARG,
+                    "countersignature verify rejects scratch inside header");
+    }
+    if (ret == WOLFCOSE_SUCCESS) {
         WOLFCOSE_COUNTERSIGNATURE aliasSigner = counterSigner;
         size_t aliasLen = 0u;
         int aliasRet;

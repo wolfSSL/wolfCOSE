@@ -1156,8 +1156,9 @@ static int wolfCose_CounterVerifyTbs(const WOLFCOSE_KEY* key, int32_t alg,
 }
 #endif /* WOLFCOSE_COUNTERSIGN_VERIFY */
 
-static int wolfCose_RangesOverlap(const uint8_t* a, size_t aLen,
-                                  const uint8_t* b, size_t bLen)
+/* unsigned char keeps the object-to-byte view within the character exception. */
+static int wolfCose_RangesOverlap(const unsigned char* a, size_t aLen,
+                                  const unsigned char* b, size_t bLen)
 {
     int overlaps = 0;
 
@@ -1661,7 +1662,7 @@ int wc_Cose_VerifyCounterSignature(const WOLFCOSE_KEY* key,
                                   extAad, extAadLen) != 0)) ||
          ((counterHdr != NULL) &&
           (wolfCose_RangesOverlap(scratch, scratchSz,
-              (const uint8_t*)counterHdr,
+              (const unsigned char*)counterHdr,
               sizeof(*counterHdr)) != 0)))) {
         scratchAliases = 1;
     }
