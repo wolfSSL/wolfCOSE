@@ -392,6 +392,7 @@ int wc_CoseMac_Verify(const WOLFCOSE_RECIPIENT* recipient,
     const uint8_t* macTag = NULL;
     size_t macTagLen = 0;
     size_t recipientsCount = 0;
+    size_t recipientsCountBound = 0u;
     size_t i;
     int32_t alg = 0;
     int32_t recipientAlgId = WOLFCOSE_ALG_UNSET;
@@ -608,8 +609,9 @@ int wc_CoseMac_Verify(const WOLFCOSE_RECIPIENT* recipient,
     }
 
     /* Skip remaining recipients, then reject trailing data (RFC 8949 5.3.1). */
+    recipientsCountBound = recipientsCount;
     for (i = recipientIndex + 1u;
-         (ret == WOLFCOSE_SUCCESS) && (i < recipientsCount); i++) {
+         (ret == WOLFCOSE_SUCCESS) && (i < recipientsCountBound); i++) {
         int32_t skippedAlg = WOLFCOSE_ALG_UNSET;
 
         ret = wolfCose_DecodeSkippedRecipient(&ctx, &skippedAlg);

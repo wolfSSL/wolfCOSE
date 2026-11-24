@@ -722,9 +722,10 @@ int wolfCose_RsaPssCheckKey(const WOLFCOSE_KEY* key,
                     modulusMaterialized = 1;
                 }
                 else {
-                    size_t i = 0u;
+                    size_t i;
+                    size_t modulusBytes = (size_t)modulusLen32;
 
-                    for (; i < (size_t)modulusLen32; i++) {
+                    for (i = 0u; i < modulusBytes; i++) {
                         if (modulus[i] != 0u) {
                             modulusMaterialized = 1;
                         }

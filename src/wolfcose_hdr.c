@@ -104,7 +104,9 @@ int wolfCose_HdrStateContains(const WOLFCOSE_HDR_STATE* state,
         }
         else {
             size_t i;
-            for (i = 0u; i < state->extraIntegerCount; i++) {
+            size_t extraCount = state->extraIntegerCount;
+
+            for (i = 0u; i < extraCount; i++) {
                 if (state->extraIntegerLabels[i] == label) {
                     found = 1;
                     break;
@@ -228,8 +230,9 @@ int wolfCose_HdrStateContainsLabel(const WOLFCOSE_HDR_STATE* state,
         else {
 #if defined(WOLFCOSE_COSE_TEXT_LABELS)
             size_t i;
+            size_t extraCount = state->extraTextCount;
 
-            for (i = 0u; i < state->extraTextCount; i++) {
+            for (i = 0u; i < extraCount; i++) {
                 if (wolfCose_TextLabelEquals(
                         state->extraTextLabels[i], label) != 0) {
                     found = 1;
@@ -379,6 +382,7 @@ int wolfCose_DecodeProtectedHdr_ex(const uint8_t* data, size_t dataLen,
     }
     else {
         uint8_t contentTypeUnderstood = 0u;
+        size_t mapCountBound;
 
         wolfCose_HdrStateInit(hdrState);
         ret = wc_CBOR_DecoderInit(&ctx, data, dataLen);
@@ -392,7 +396,8 @@ int wolfCose_DecodeProtectedHdr_ex(const uint8_t* data, size_t dataLen,
             mapCount = 0; /* Coverity: clear tainted loop bound */
         }
 
-        for (i = 0; (ret == WOLFCOSE_SUCCESS) && (i < mapCount); i++) {
+        mapCountBound = mapCount;
+        for (i = 0; (ret == WOLFCOSE_SUCCESS) && (i < mapCountBound); i++) {
             const uint8_t* encodedLabel = NULL;
 
             if ((ctx.cbuf != NULL) && (ctx.idx < ctx.bufSz)) {
@@ -426,6 +431,7 @@ int wolfCose_DecodeProtectedHdr_ex(const uint8_t* data, size_t dataLen,
                      (wc_CBOR_LabelIsInt(&label,
                          WOLFCOSE_HDR_CRIT) != 0)) {
                 size_t critCount = 0;
+                size_t critCountBound = 0u;
                 size_t k;
                 int64_t critLabel;
 
@@ -436,7 +442,9 @@ int wolfCose_DecodeProtectedHdr_ex(const uint8_t* data, size_t dataLen,
                      (critCount > (size_t)WOLFCOSE_MAX_MAP_ITEMS))) {
                     ret = WOLFCOSE_E_COSE_BAD_HDR;
                 }
-                for (k = 0; (ret == WOLFCOSE_SUCCESS) && (k < critCount); k++) {
+                critCountBound = critCount;
+                for (k = 0; (ret == WOLFCOSE_SUCCESS) && (k < critCountBound);
+                     k++) {
                     if ((ctx.idx >= ctx.bufSz) ||
                         (wc_CBOR_PeekType(&ctx) == WOLFCOSE_CBOR_TSTR)) {
                         ret = WOLFCOSE_E_COSE_BAD_HDR;
@@ -602,6 +610,7 @@ static int wolfCose_DecodeUnprotectedHdrInternal(WOLFCOSE_CBOR_CTX* ctx,
     }
     else {
         size_t i;
+        size_t mapCountBound;
         WOLFCOSE_HDR_STATE unprotState;
 
         wolfCose_HdrStateInit(&unprotState);
@@ -612,7 +621,8 @@ static int wolfCose_DecodeUnprotectedHdrInternal(WOLFCOSE_CBOR_CTX* ctx,
             mapCount = 0; /* Coverity: clear tainted loop bound */
         }
 
-        for (i = 0; (ret == WOLFCOSE_SUCCESS) && (i < mapCount); i++) {
+        mapCountBound = mapCount;
+        for (i = 0; (ret == WOLFCOSE_SUCCESS) && (i < mapCountBound); i++) {
             const uint8_t* encodedLabel = NULL;
 
             if ((ctx->cbuf != NULL) && (ctx->idx < ctx->bufSz)) {
@@ -790,6 +800,7 @@ static int wolfCose_DecodeSkippedHdr(WOLFCOSE_CBOR_CTX* ctx,
 {
     int ret;
     size_t mapCount = 0u;
+    size_t mapCountBound = 0u;
     size_t i;
     WOLFCOSE_HDR_STATE mapState;
 
@@ -812,7 +823,8 @@ static int wolfCose_DecodeSkippedHdr(WOLFCOSE_CBOR_CTX* ctx,
         ret = WOLFCOSE_E_CBOR_MALFORMED;
     }
 
-    for (i = 0u; (ret == WOLFCOSE_SUCCESS) && (i < mapCount); i++) {
+    mapCountBound = mapCount;
+    for (i = 0u; (ret == WOLFCOSE_SUCCESS) && (i < mapCountBound); i++) {
         WOLFCOSE_CBOR_LABEL label;
         const uint8_t* encodedLabel = NULL;
 

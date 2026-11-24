@@ -796,6 +796,7 @@ int wolfCose_DecodeEphemeralKey(WOLFCOSE_CBOR_CTX* ctx,
 {
     int ret;
     size_t mapCount = 0;
+    size_t mapCountBound = 0u;
     size_t i;
     int64_t label = 0;
     int haveCrv = 0;
@@ -816,7 +817,8 @@ int wolfCose_DecodeEphemeralKey(WOLFCOSE_CBOR_CTX* ctx,
         mapCount = 0; /* Coverity: clear tainted loop bound */
     }
 
-    for (i = 0; (ret == WOLFCOSE_SUCCESS) && (i < mapCount); i++) {
+    mapCountBound = mapCount;
+    for (i = 0; (ret == WOLFCOSE_SUCCESS) && (i < mapCountBound); i++) {
         ret = wolfCose_SkipIfTstrLabel(ctx, &skipped);
         if ((ret == WOLFCOSE_SUCCESS) && (skipped == 0)) {
             ret = wc_CBOR_DecodeInt(ctx, &label);

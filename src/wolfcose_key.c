@@ -1855,6 +1855,7 @@ int wc_CoseKey_PeekInfo(const uint8_t* in, size_t inSz,
     }
     else {
         size_t i;
+        size_t mapCountBound;
 
         ctx.buf = NULL;
         ctx.cbuf = in;
@@ -1876,7 +1877,8 @@ int wc_CoseKey_PeekInfo(const uint8_t* in, size_t inSz,
             mapCount = 0; /* Coverity: clear tainted loop bound */
         }
 
-        for (i = 0; (ret == WOLFCOSE_SUCCESS) && (i < mapCount); i++) {
+        mapCountBound = mapCount;
+        for (i = 0; (ret == WOLFCOSE_SUCCESS) && (i < mapCountBound); i++) {
             int keySkipped = 0;
 
             /* RFC 9052: COSE_Key labels follow label = int / tstr; the
@@ -2036,6 +2038,8 @@ int wc_CoseKey_Decode(WOLFCOSE_KEY* key, const uint8_t* in, size_t inSz)
     }
 #endif
     else {
+        size_t mapCountBound;
+
         ctx.cbuf = in;
         ctx.bufSz = inSz;
         ctx.idx = 0;
@@ -2065,7 +2069,8 @@ int wc_CoseKey_Decode(WOLFCOSE_KEY* key, const uint8_t* in, size_t inSz)
             mapCount = 0; /* Coverity: clear tainted loop bound */
         }
 
-        for (i = 0; (ret == WOLFCOSE_SUCCESS) && (i < mapCount); i++) {
+        mapCountBound = mapCount;
+        for (i = 0; (ret == WOLFCOSE_SUCCESS) && (i < mapCountBound); i++) {
             int keySkipped = 0;
 
             /* RFC 9052: COSE_Key labels follow label = int / tstr. */

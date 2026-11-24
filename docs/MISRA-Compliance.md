@@ -92,6 +92,44 @@ expected diagnostic disappears, an anchor or approved declaration changes, or
 an additional finding of either rule appears, so a deviation cannot silently
 broaden or become stale.
 
+### Project-wide deviations not reported by the configured analyzers
+
+The configured cppcheck and clang-tidy runs do not emit a diagnostic for these
+patterns, so they cannot be anchored to analyzer output. Instead the MISRA
+workflow runs `scripts/check_loops.py` over every `src/*.c` translation unit
+with the analysis flags. It reads clang's AST, so macros, typedefs and
+conditional compilation are resolved by the compiler. Every `for` loop in a
+file of any kind under `src/` or `include/` must set a local counter from an
+integer literal, a local, or a sum of them, step it with `++` in the third
+clause, and test it in the second clause with one `<` comparison against a
+bound. The counter must be an `int`, `long` or `long long`, signed or unsigned,
+that the comparison uses without conversion. The bound is a local of the
+counter's declared type, or an integer literal of at most 32767, unsigned only
+for an unsigned counter, which fits `int` on every target, so on any data model
+the bound fits the counter's type and the counter reaches it without wrapping.
+That comparison may only be joined with `&&` to guards that compare a local
+`int` to a constant. The counter, bound and guards must be parameters or
+automatic locals that are not `volatile` and whose address is never taken
+anywhere in the function, and the body may not write the counter, the bound or
+a local the first clause reads. No other code can therefore change them, and
+the counter bound limits every loop. A function with inline assembly fails, as
+does any `for` that a file under `src/` or `include/` spells and no compiled
+unit contains, so a loop outside the analysis configuration is never silently
+skipped. A `for` anywhere in a directive there, such as a macro body, fails
+too, since each expansion can differ. Token pasting, universal character names,
+trigraphs, form feeds and vertical tabs in those files fail as well, since they
+could form or hide a `for` the source never plainly spells. Any use of a local
+other than reading, assigning, stepping, `sizeof` or a cast to `void` counts as
+taking its address. Code under a conditional inside a compiled loop is checked
+only as the analysis flags select it. Functions in wolfSSL and system headers
+are not checked. A loop bounded by a structure field or by a count decoded
+through a pointer copies it to a local first. `scripts/test_check_loops.py`
+tests the check before each run.
+
+| ID | Rule | Scope | Rationale and validation |
+|----|------|-------|--------------------------|
+| D-14.2-001 | 14.2 | `for` loops in `src/` and `include/` whose second clause adds a local `int` status or flag compared with a constant, such as `ret == WOLFCOSE_SUCCESS` or `needRng`, `overlap`, `overlaps` and `haveLms`, to the counter bound, as proven by `scripts/check_loops.py` | The single-exit convention behind Rules 15.1 and 15.5 propagates a failure or a found result through the controlling expression instead of `break` or `return`. The guard can only skip the loop or stop it early: the counter is the only object the third clause changes, no body writes the counter or its bound, and the bound limits every loop. Replacing the pattern would add a second flag to each loop and duplicate the status test, with no change in behaviour. The `coverage-force-failure` and `eat-psa-coverage-force-failure` targets inject failures that stop status-guarded loops early. A unit test in the external-signer lane makes `needRng` stop its loop after the first signer. |
+
 ## MISRA C:2023 Deviations (clang-tidy)
 
 The following clang-tidy checks are suppressed in the MISRA 2023 workflow. GCC strict MISRA warnings are fully clean (0 warnings).

@@ -100,6 +100,7 @@ static int wolfCose_ParseCounterMap(WOLFCOSE_CBOR_CTX* ctx,
     int ret;
     size_t i;
     size_t count = 0u;
+    size_t countBound = 0u;
     WOLFCOSE_HDR_STATE mapState;
 
     wolfCose_HdrStateInit(&mapState);
@@ -113,7 +114,8 @@ static int wolfCose_ParseCounterMap(WOLFCOSE_CBOR_CTX* ctx,
     target->mapCount = count;
     target->mapContentStart = ctx->idx;
 
-    for (i = 0u; (ret == WOLFCOSE_SUCCESS) && (i < count); i++) {
+    countBound = count;
+    for (i = 0u; (ret == WOLFCOSE_SUCCESS) && (i < countBound); i++) {
         WOLFCOSE_CBOR_LABEL label;
         const uint8_t* encodedLabel = NULL;
         const uint8_t* value = NULL;
@@ -324,6 +326,7 @@ static int wolfCose_ParseCounterTarget(const uint8_t* in, size_t inSz,
          (target->tag == WOLFCOSE_TAG_ENCRYPT) ||
          (target->tag == WOLFCOSE_TAG_MAC))) {
         size_t childCount = 0u;
+        size_t childCountBound = 0u;
         size_t i;
 
         /* RFC 9338 Section 3.3 counts bstr fields in the selected target,
@@ -335,7 +338,8 @@ static int wolfCose_ParseCounterTarget(const uint8_t* in, size_t inSz,
         if ((ret == WOLFCOSE_SUCCESS) && (childCount == 0u)) {
             ret = WOLFCOSE_E_CBOR_MALFORMED;
         }
-        for (i = 0u; (ret == WOLFCOSE_SUCCESS) && (i < childCount); i++) {
+        childCountBound = childCount;
+        for (i = 0u; (ret == WOLFCOSE_SUCCESS) && (i < childCountBound); i++) {
             if (target->tag == WOLFCOSE_TAG_SIGN) {
                 ret = wolfCose_DecodeSkippedSignature(&ctx);
             }
@@ -426,11 +430,14 @@ static int wolfCose_CounterListInfo(const uint8_t* in, size_t inSz,
     }
     else if ((ret == WOLFCOSE_SUCCESS) &&
              (wc_CBOR_PeekType(&ctx) == WOLFCOSE_CBOR_ARRAY)) {
+        size_t countBound;
+
         if (count > (size_t)WOLFCOSE_MAX_MAP_ITEMS) {
             ret = WOLFCOSE_E_CBOR_MALFORMED;
         }
         info->contentOffset = ctx.idx;
-        for (i = 0u; (ret == WOLFCOSE_SUCCESS) && (i < count); i++) {
+        countBound = count;
+        for (i = 0u; (ret == WOLFCOSE_SUCCESS) && (i < countBound); i++) {
             const uint8_t* value = NULL;
             size_t valueLen = 0u;
 
@@ -482,13 +489,14 @@ static int wolfCose_SelectFullCounter(const uint8_t* in, size_t inSz,
     else if (ret == WOLFCOSE_SUCCESS) {
         WOLFCOSE_CBOR_CTX ctx;
         size_t count = 0u;
+        size_t itemCount = counterIndex + 1u;
         size_t i;
 
         ret = wc_CBOR_DecoderInit(&ctx, in, inSz);
         if (ret == WOLFCOSE_SUCCESS) {
             ret = wc_CBOR_DecodeArrayStart(&ctx, &count);
         }
-        for (i = 0u; (ret == WOLFCOSE_SUCCESS) && (i <= counterIndex); i++) {
+        for (i = 0u; (ret == WOLFCOSE_SUCCESS) && (i < itemCount); i++) {
             ret = wc_CBOR_SkipItem(&ctx, selected, selectedLen);
         }
         (void)count;

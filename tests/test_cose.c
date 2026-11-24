@@ -2242,6 +2242,7 @@ static void test_cose_sign_ext_sign_ed25519(void)
     WOLFCOSE_KEY signKey;
     WOLFCOSE_KEY verifyKey;
     WOLFCOSE_SIGNATURE signers[1];
+    WOLFCOSE_SIGNATURE mixedSigners[2];
     ed25519_key edKey;
     WC_RNG rng;
     int ret = 0;
@@ -2300,6 +2301,19 @@ static void test_cose_sign_ext_sign_ed25519(void)
             (decPayload != NULL) &&
             memcmp(decPayload, payload, decPayloadLen) == 0,
             "multi ed payload match");
+    }
+    if (ret == 0) {
+        mixedSigners[0].algId = WOLFCOSE_ALG_ED25519;
+        mixedSigners[0].key = &verifyKey;
+        mixedSigners[0].kid = NULL;
+        mixedSigners[0].kidLen = 0;
+        mixedSigners[1] = signers[0];
+        outLen = 17u;
+        ret = wc_CoseSign_Sign(mixedSigners, 2,
+            payload, sizeof(payload) - 1, NULL, 0, NULL, 0,
+            scratch, sizeof(scratch), out, sizeof(out), &outLen, NULL);
+        TEST_ASSERT(ret == WOLFCOSE_E_INVALID_ARG && outLen == 0,
+            "multi ed local signer requires rng");
     }
 
     if (edInited != 0) {

@@ -868,6 +868,7 @@ int wc_CoseSign_Verify(const WOLFCOSE_KEY* verifyKey,
     const uint8_t* payloadData = NULL;
     size_t payloadDataLen = 0;
     size_t signatureCount = 0;
+    size_t signatureCountBound = 0u;
     const uint8_t* signerProtectedData = NULL;
     size_t signerProtectedLen = 0;
     const uint8_t* signature = NULL;
@@ -1031,7 +1032,9 @@ int wc_CoseSign_Verify(const WOLFCOSE_KEY* verifyKey,
     }
 
     /* Skip remaining signers, then reject trailing data (RFC 8949 5.3.1). */
-    for (i = signerIndex + 1u; (i < signatureCount) && (ret == WOLFCOSE_SUCCESS);
+    signatureCountBound = signatureCount;
+    for (i = signerIndex + 1u;
+         (i < signatureCountBound) && (ret == WOLFCOSE_SUCCESS);
          i++) {
         ret = wolfCose_DecodeSkippedSignature(&ctx);
     }

@@ -803,6 +803,7 @@ int wc_CoseEncrypt_Decrypt(const WOLFCOSE_RECIPIENT* recipient,
     int ciphertextIsNull = 0;
     size_t encStructLen = 0;
     size_t recipientsCount = 0;
+    size_t recipientsCountBound = 0u;
     size_t i;
 #if defined(WOLFCOSE_HAVE_AESGCM) || defined(WOLFCOSE_HAVE_AESCCM)
     Aes aes;
@@ -1086,6 +1087,7 @@ int wc_CoseEncrypt_Decrypt(const WOLFCOSE_RECIPIENT* recipient,
     if ((ret == WOLFCOSE_SUCCESS) &&
         (wolfCose_IsEcdhEsDirectAlg(recipientHdr.alg) != 0)) {
         size_t mapCount = 0;
+        size_t mapCountBound = 0u;
         size_t j;
         WOLFCOSE_HDR_STATE unprotState;
 
@@ -1097,7 +1099,8 @@ int wc_CoseEncrypt_Decrypt(const WOLFCOSE_RECIPIENT* recipient,
             mapCount = 0; /* Coverity: clear tainted loop bound */
         }
 
-        for (j = 0; (ret == WOLFCOSE_SUCCESS) && (j < mapCount); j++) {
+        mapCountBound = mapCount;
+        for (j = 0; (ret == WOLFCOSE_SUCCESS) && (j < mapCountBound); j++) {
             WOLFCOSE_CBOR_LABEL label;
             const uint8_t* encodedLabel = NULL;
 
@@ -1366,8 +1369,9 @@ int wc_CoseEncrypt_Decrypt(const WOLFCOSE_RECIPIENT* recipient,
     }
 
     /* Skip remaining recipients, then reject trailing data (RFC 8949 5.3.1). */
+    recipientsCountBound = recipientsCount;
     for (i = recipientIndex + 1u;
-         (ret == WOLFCOSE_SUCCESS) && (i < recipientsCount); i++) {
+         (ret == WOLFCOSE_SUCCESS) && (i < recipientsCountBound); i++) {
         int32_t skippedAlg = WOLFCOSE_ALG_UNSET;
 
         ret = wolfCose_DecodeSkippedRecipient(&ctx, &skippedAlg);
