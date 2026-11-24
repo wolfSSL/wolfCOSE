@@ -142,6 +142,28 @@ static int test_cose_countersign_roundtrip(WOLFCOSE_KEY* signKey,
                     "algorithm countersignature verification");
     }
     if (ret == WOLFCOSE_SUCCESS) {
+        static const uint8_t otherPayload[] = { 0x78u };
+        size_t ambiguousLen = 0u;
+        int ambiguousRet;
+
+        ambiguousRet = wc_Cose_VerifyCounterSignature(verifyKey, 0u,
+            out, outLen, otherPayload, sizeof(otherPayload), NULL, 0u,
+            scratch, sizeof(scratch), &hdr);
+        TEST_ASSERT(ambiguousRet == WOLFCOSE_E_INVALID_ARG,
+                    "countersignature verify rejects extra detached payload");
+        ambiguousRet = wc_Cose_AddCounterSignature(&counterSigner,
+            target, sizeof(target), otherPayload, sizeof(otherPayload),
+            NULL, 0u, scratch, sizeof(scratch), out, sizeof(out),
+            &ambiguousLen, rng);
+        TEST_ASSERT(ambiguousRet == WOLFCOSE_E_INVALID_ARG,
+                    "countersignature add rejects extra detached payload");
+        if (ambiguousRet == WOLFCOSE_E_INVALID_ARG) {
+            ret = wc_Cose_AddCounterSignature(&counterSigner,
+                target, sizeof(target), NULL, 0u, NULL, 0u,
+                scratch, sizeof(scratch), out, sizeof(out), &outLen, rng);
+        }
+    }
+    if (ret == WOLFCOSE_SUCCESS) {
         WOLFCOSE_COUNTERSIGNATURE aliasSigner = counterSigner;
         size_t aliasLen = 0u;
         int aliasRet;
@@ -30390,6 +30412,44 @@ static void test_cose_countersignatures(void)
             scratch, sizeof(scratch));
         TEST_ASSERT(badRet == WOLFCOSE_E_INVALID_ARG,
                     "reject abbreviated verify detached payload in scratch");
+    }
+    if (ret == 0) {
+        static const uint8_t extraPayload[1] = { 0x78u };
+        size_t extraLen = 0u;
+        int badRet;
+
+        badRet = wc_Cose_VerifyCounterSignature0(&counterSigner0,
+            abbreviatedMessage, abbreviatedMessageLen, extraPayload, 0u,
+            counterAad, sizeof(counterAad) - 1u,
+            scratch, sizeof(scratch));
+        TEST_ASSERT(badRet == WOLFCOSE_E_INVALID_ARG,
+                    "abbreviated verify rejects an empty extra payload");
+        badRet = wc_Cose_VerifyCounterSignature0(&counterSigner0,
+            abbreviatedMessage, abbreviatedMessageLen, extraPayload,
+            sizeof(extraPayload), counterAad, sizeof(counterAad) - 1u,
+            scratch, sizeof(scratch));
+        TEST_ASSERT(badRet == WOLFCOSE_E_INVALID_ARG,
+                    "abbreviated verify rejects an extra payload");
+        badRet = wc_Cose_AddCounterSignature0(&counterSigner0,
+            message, messageLen, extraPayload, 0u,
+            counterAad, sizeof(counterAad) - 1u,
+            scratch, sizeof(scratch), tampered, sizeof(tampered),
+            &extraLen, &rng);
+        TEST_ASSERT(badRet == WOLFCOSE_E_INVALID_ARG,
+                    "abbreviated add rejects an empty extra payload");
+        badRet = wc_Cose_AddCounterSignature0(&counterSigner0,
+            message, messageLen, extraPayload, sizeof(extraPayload),
+            counterAad, sizeof(counterAad) - 1u,
+            scratch, sizeof(scratch), tampered, sizeof(tampered),
+            &extraLen, &rng);
+        TEST_ASSERT(badRet == WOLFCOSE_E_INVALID_ARG,
+                    "abbreviated add rejects an extra payload");
+        badRet = wc_Cose_AddCounterSignature(&counterSigner,
+            message, messageLen, extraPayload, 0u, NULL, 0u,
+            scratch, sizeof(scratch), tampered, sizeof(tampered),
+            &extraLen, &rng);
+        TEST_ASSERT(badRet == WOLFCOSE_E_INVALID_ARG,
+                    "add rejects an empty extra payload");
     }
     if (ret == 0) {
         WOLFCOSE_COUNTERSIGNATURE0 wrongSigner = counterSigner0;

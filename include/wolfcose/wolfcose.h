@@ -1258,8 +1258,10 @@ WOLFCOSE_API int wc_CoseSign1_Verify(const WOLFCOSE_KEY* key,
  * \p scratch must not overlap the input, output, detached payload, external
  * AAD, or key identifier buffers.
  * A detached target payload must be supplied through
- * \p detachedPayload. The counter signature is stored in unprotected header
- * parameter 11 as specified by RFC 9338.
+ * \p detachedPayload, which must be NULL when the target carries its own
+ * payload; supplying both returns WOLFCOSE_E_INVALID_ARG. The counter
+ * signature is stored in unprotected header parameter 11 as specified by
+ * RFC 9338.
  */
 WOLFCOSE_API int wc_Cose_AddCounterSignature(
     const WOLFCOSE_COUNTERSIGNATURE* counterSigner,
@@ -1278,6 +1280,8 @@ WOLFCOSE_API int wc_Cose_AddCounterSignature(
  * message. Only one abbreviated countersignature may be attached to a target.
  * \p scratch must not overlap the input, output, detached payload, or external
  * AAD buffers.
+ * \p detachedPayload must be NULL when the target carries its own payload;
+ * supplying both returns WOLFCOSE_E_INVALID_ARG.
  */
 WOLFCOSE_API int wc_Cose_AddCounterSignature0(
     const WOLFCOSE_COUNTERSIGNATURE0* counterSigner,
@@ -1300,6 +1304,8 @@ WOLFCOSE_API int wc_Cose_AddCounterSignature0(
  * algorithm in the unprotected bucket is accepted only when \p key has the
  * same non-UNSET alg value, providing the external authentication required by
  * RFC 9052. \p scratch must not overlap any input buffer or \p counterHdr.
+ * \p detachedPayload must be NULL when the target carries its own payload;
+ * supplying both returns WOLFCOSE_E_INVALID_ARG.
  */
 WOLFCOSE_API int wc_Cose_VerifyCounterSignature(
     const WOLFCOSE_KEY* key, size_t counterIndex,
@@ -1316,6 +1322,8 @@ WOLFCOSE_API int wc_Cose_VerifyCounterSignature(
  * COSE_Countersignature0 carries only the signature bytes. V2 header
  * parameter 12 and legacy header parameter 9 are accepted, with V2 preferred.
  * \p scratch must not overlap any input buffer.
+ * \p detachedPayload must be NULL when the target carries its own payload;
+ * supplying both returns WOLFCOSE_E_INVALID_ARG.
  */
 WOLFCOSE_API int wc_Cose_VerifyCounterSignature0(
     const WOLFCOSE_COUNTERSIGNATURE0* counterSigner,

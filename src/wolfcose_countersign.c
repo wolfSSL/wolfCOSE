@@ -309,6 +309,10 @@ static int wolfCose_ParseCounterTarget(const uint8_t* in, size_t inSz,
         else {
             ret = wc_CBOR_DecodeBstr(&ctx, &target->payload,
                                       &target->payloadLen);
+            /* A target with its own payload must not also take a detached one. */
+            if ((ret == WOLFCOSE_SUCCESS) && (detachedPayload != NULL)) {
+                ret = WOLFCOSE_E_INVALID_ARG;
+            }
         }
     }
 
