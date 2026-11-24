@@ -14215,6 +14215,11 @@ static void test_cose_secret_zeroize(void)
     uint8_t iv[12];
     const size_t secretLen = 66; /* sizeof(sharedSecret), max for P-521 */
     const size_t cekLen = 32;    /* sizeof(cek), the derived content key */
+    static const uint8_t prkProt[] = { 0xA1u, 0x01u, 0x38u, 0x18u };
+    uint8_t prkEphX[66];
+    uint8_t prkEphY[66];
+    uint8_t prkCek[16];
+    size_t prkEphLen = 0u;
 
     TEST_LOG("  [ECDH-ES secret zeroize (shared secret + CEK)]\n");
 
@@ -14246,6 +14251,8 @@ static void test_cose_secret_zeroize(void)
                 "ecdh-es send scrubs shared secret on success");
     TEST_ASSERT(wolfCose_TestZeroizeSawLen(cekLen) == 1,
                 "ecdh-es send scrubs CEK on success");
+    TEST_ASSERT(wolfCose_TestZeroizeSawLen(WC_MAX_DIGEST_SIZE) == 1,
+                "ecdh-es send scrubs HKDF PRK on success");
 
     /* Receive side: decrypt must scrub its shared secret on success. */
     recipientKey.hasPrivate = 1;
@@ -14259,6 +14266,20 @@ static void test_cose_secret_zeroize(void)
                 "ecdh-es recv scrubs shared secret on success");
     TEST_ASSERT(wolfCose_TestZeroizeSawLen(cekLen) == 1,
                 "ecdh-es recv scrubs CEK on success");
+    TEST_ASSERT(wolfCose_TestZeroizeSawLen(WC_MAX_DIGEST_SIZE) == 1,
+                "ecdh-es recv scrubs HKDF PRK on success");
+
+    /* The derivation alone wipes no other digest-sized buffer. */
+    recipientKey.hasPrivate = 0;
+    wolfCose_TestZeroizeReset();
+    ret = wolfCose_EcdhEsDirect(WOLFCOSE_ALG_ECDH_ES_HKDF_256, &recipientKey,
+        WOLFCOSE_ALG_A128GCM, sizeof(prkCek), prkProt, sizeof(prkProt),
+        prkEphX, prkEphY, sizeof(prkEphX), &prkEphLen, prkCek, sizeof(prkCek),
+        &rng);
+    TEST_ASSERT(ret == 0, "ecdh-es derivation alone");
+    TEST_ASSERT(wolfCose_TestZeroizeSawLen(WC_MAX_DIGEST_SIZE) == 1,
+                "ecdh-es derivation scrubs its HKDF PRK");
+    recipientKey.hasPrivate = 1;
 
     /* Receive side, failure path: decrypting with the wrong recipient key runs
      * the full ECDH derivation (deriving a wrong CEK) and must still scrub the

@@ -222,6 +222,33 @@ int wolfCose_IsKeyWrapAlg(int32_t alg)
 /* ECDH-ES Direct key agreement (RFC 9053 Section 6.3.1).
  * Enabled when ECC and HKDF are available. */
 #if defined(WOLFCOSE_ECDH_ES_DIRECT) && defined(HAVE_ECC) && defined(HAVE_HKDF)
+/* HKDF with an unsalted extract into a local PRK that is always wiped, since
+ * the one-shot wc_HKDF leaves its PRK on the stack in some wolfCrypt modules. */
+static int wolfCose_EcdhEsHkdf(int hashType, const uint8_t* secret,
+                               word32 secretLen, const uint8_t* info,
+                               size_t infoLen, uint8_t* cekOut, size_t cekLen)
+{
+    int ret = WOLFCOSE_SUCCESS;
+    uint8_t prk[WC_MAX_DIGEST_SIZE];
+    int prkLen = wc_HmacSizeByType(hashType);
+
+    if ((prkLen <= 0) || ((size_t)prkLen > sizeof(prk))) {
+        ret = WOLFCOSE_E_CRYPTO;
+    }
+    if ((ret == WOLFCOSE_SUCCESS) &&
+        (wc_HKDF_Extract(hashType, NULL, 0u, secret, secretLen, prk) != 0)) {
+        ret = WOLFCOSE_E_CRYPTO;
+    }
+    if ((ret == WOLFCOSE_SUCCESS) &&
+        (wc_HKDF_Expand(hashType, prk, (word32)prkLen, info, (word32)infoLen,
+                        cekOut, (word32)cekLen) != 0)) {
+        ret = WOLFCOSE_E_CRYPTO;
+    }
+    (void)wolfCose_ForceZero(prk, sizeof(prk));
+
+    return ret;
+}
+
 /**
  * Build COSE_KDF_Context for ECDH key derivation (RFC 9053 Section 5.2).
  *
@@ -468,14 +495,9 @@ int wolfCose_EcdhEsDirect(int32_t alg,
 
     /* Derive CEK using HKDF */
     if (ret == WOLFCOSE_SUCCESS) {
-        int hkdfRet = wc_HKDF(hashType,
-                               sharedSecret, sharedSecretLen,
-                               NULL, 0,  /* No salt for ECDH-ES */
-                               kdfContext, (word32)kdfContextLen,
-                               cekOut, (word32)cekLenBytes);
-        if (hkdfRet != 0) {
-            ret = WOLFCOSE_E_CRYPTO;
-        }
+        ret = wolfCose_EcdhEsHkdf(hashType, sharedSecret, sharedSecretLen,
+                                  kdfContext, kdfContextLen,
+                                  cekOut, cekLenBytes);
     }
 
     /* Export ephemeral public X/Y at full curve length. */
@@ -697,14 +719,9 @@ int wolfCose_EcdhEsDirectRecv(int32_t alg,
 
     /* Derive CEK using HKDF */
     if (ret == WOLFCOSE_SUCCESS) {
-        int hkdfRet = wc_HKDF(hashType,
-                               sharedSecret, sharedSecretLen,
-                               NULL, 0,
-                               kdfContext, (word32)kdfContextLen,
-                               cekOut, (word32)cekLenBytes);
-        if (hkdfRet != 0) {
-            ret = WOLFCOSE_E_CRYPTO;
-        }
+        ret = wolfCose_EcdhEsHkdf(hashType, sharedSecret, sharedSecretLen,
+                                  kdfContext, kdfContextLen,
+                                  cekOut, cekLenBytes);
     }
 
     /* Cleanup: always executed */
