@@ -933,6 +933,7 @@ int wc_CoseHpkeEncrypt0_Decrypt(const WOLFCOSE_KEY* recipientKey,
     WOLFCOSE_HDR_STATE hdrState;
     WOLFCOSE_HPKE_HDR hpkeHdr;
     int algProtected = 0;
+    int scratchAliases = 0;
 
     if ((recipientKey == NULL) || (in == NULL) || (inSz == 0u) ||
         (scratch == NULL) || (hdr == NULL) || (plaintext == NULL) ||
@@ -948,6 +949,18 @@ int wc_CoseHpkeEncrypt0_Decrypt(const WOLFCOSE_KEY* recipientKey,
         ret = WOLFCOSE_E_INVALID_ARG;
     }
 #endif
+    else if (wolfCose_ScratchOverlaps(scratch, scratchSz, in, inSz,
+                 detachedCt, detachedCtLen, extAad, extAadLen,
+                 plaintext, plaintextSz) != 0) {
+        scratchAliases = 1;
+        ret = WOLFCOSE_E_INVALID_ARG;
+    }
+    else if (wolfCose_ScratchOverlaps(scratch, scratchSz, (const uint8_t*)hdr,
+                 sizeof(*hdr), (const uint8_t*)plaintextLen,
+                 sizeof(*plaintextLen), NULL, 0u, NULL, 0u) != 0) {
+        scratchAliases = 1;
+        ret = WOLFCOSE_E_INVALID_ARG;
+    }
     else {
         (void)XMEMSET(hdr, 0, sizeof(*hdr));
         (void)XMEMSET(&hpkeHdr, 0, sizeof(hpkeHdr));
@@ -1064,7 +1077,7 @@ int wc_CoseHpkeEncrypt0_Decrypt(const WOLFCOSE_KEY* recipientKey,
     }
 
     wolfCose_HdrClearOnFail(ret, hdr);
-    if (scratch != NULL) {
+    if ((scratch != NULL) && (scratchAliases == 0)) {
         (void)wolfCose_ForceZero(scratch, scratchSz);
     }
     if ((ret != WOLFCOSE_SUCCESS) && (plaintext != NULL)) {

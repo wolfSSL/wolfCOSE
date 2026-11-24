@@ -577,6 +577,7 @@ int wolfCose_Mac0_Verify_ex(const WOLFCOSE_KEY* key,
     const uint8_t* verifyPayload = NULL;
     size_t verifyPayloadLen = 0;
     int algProtected = 0;
+    int scratchUsed = 0;
 
     if ((key == NULL) || (in == NULL) || (scratch == NULL) || (hdr == NULL) ||
         (payload == NULL) || (payloadLen == NULL)) {
@@ -595,6 +596,20 @@ int wolfCose_Mac0_Verify_ex(const WOLFCOSE_KEY* key,
         ret = WOLFCOSE_E_INVALID_ARG;
     }
 #endif
+    if ((ret == WOLFCOSE_SUCCESS) &&
+        (wolfCose_ScratchOverlaps(scratch, scratchSz, in, inSz,
+            detachedPayload, detachedLen, extAad, extAadLen, NULL, 0u) != 0)) {
+        ret = WOLFCOSE_E_INVALID_ARG;
+    }
+    if ((ret == WOLFCOSE_SUCCESS) &&
+        (wolfCose_ScratchOverlaps(scratch, scratchSz, (const uint8_t*)hdr,
+            sizeof(*hdr), (const uint8_t*)payload, sizeof(*payload),
+            (const uint8_t*)payloadLen, sizeof(*payloadLen), NULL, 0u) != 0)) {
+        ret = WOLFCOSE_E_INVALID_ARG;
+    }
+    if (ret == WOLFCOSE_SUCCESS) {
+        scratchUsed = 1;
+    }
 
     if ((ret == WOLFCOSE_SUCCESS) && (wolfCose_KeyIsSymmetric(key) == 0)) {
         ret = WOLFCOSE_E_COSE_KEY_TYPE;
@@ -807,7 +822,7 @@ int wolfCose_Mac0_Verify_ex(const WOLFCOSE_KEY* key,
     (void)wolfCose_ForceZero(&hmac, sizeof(hmac));
 #endif
     (void)wolfCose_ForceZero(computedTag, sizeof(computedTag));
-    if (scratch != NULL) {
+    if ((scratch != NULL) && (scratchUsed != 0)) {
         (void)wolfCose_ForceZero(scratch, scratchSz);
     }
 

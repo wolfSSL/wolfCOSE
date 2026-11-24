@@ -886,6 +886,7 @@ int wc_CoseSign_Verify(const WOLFCOSE_KEY* verifyKey,
     WOLFCOSE_HDR_STATE hdrState;
     WOLFCOSE_HDR_STATE signerHdrState;
     int signerAlgProtected = 0;
+    int scratchUsed = 0;
 
     if ((verifyKey == NULL) || (in == NULL) || (scratch == NULL) || (hdr == NULL) ||
         (payload == NULL) || (payloadLen == NULL)) {
@@ -900,6 +901,20 @@ int wc_CoseSign_Verify(const WOLFCOSE_KEY* verifyKey,
         ret = WOLFCOSE_E_INVALID_ARG;
     }
 #endif
+    if ((ret == WOLFCOSE_SUCCESS) &&
+        (wolfCose_ScratchOverlaps(scratch, scratchSz, in, inSz,
+            detachedPayload, detachedLen, extAad, extAadLen, NULL, 0u) != 0)) {
+        ret = WOLFCOSE_E_INVALID_ARG;
+    }
+    if ((ret == WOLFCOSE_SUCCESS) &&
+        (wolfCose_ScratchOverlaps(scratch, scratchSz, (const uint8_t*)hdr,
+            sizeof(*hdr), (const uint8_t*)payload, sizeof(*payload),
+            (const uint8_t*)payloadLen, sizeof(*payloadLen), NULL, 0u) != 0)) {
+        ret = WOLFCOSE_E_INVALID_ARG;
+    }
+    if (ret == WOLFCOSE_SUCCESS) {
+        scratchUsed = 1;
+    }
 
     if (ret == WOLFCOSE_SUCCESS) {
         (void)XMEMSET(hdr, 0, sizeof(WOLFCOSE_HDR));
@@ -1302,7 +1317,7 @@ int wc_CoseSign_Verify(const WOLFCOSE_KEY* verifyKey,
 
     /* Cleanup: always executed */
     (void)wolfCose_ForceZero(hashBuf, sizeof(hashBuf));
-    if (scratch != NULL) {
+    if ((scratch != NULL) && (scratchUsed != 0)) {
         (void)wolfCose_ForceZero(scratch, scratchSz);
     }
 

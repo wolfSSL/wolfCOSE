@@ -70,6 +70,13 @@ extern "C" {
  * public WOLFSSL_API symbol in v5.8.4). Definition lives in
  * wolfcose_util.c; scripts/check_force_zero.sh checks it survives -O3. */
 WOLFCOSE_LOCAL void wolfCose_ForceZero(void* mem, size_t len);
+/* RangesOverlap, ScratchOverlaps -- defined in wolfcose_util.c */
+WOLFCOSE_LOCAL int wolfCose_RangesOverlap(const unsigned char* a, size_t aLen,
+                                          const unsigned char* b, size_t bLen);
+/* Returns 1 when scratch shares a byte with any non-empty range. */
+WOLFCOSE_LOCAL int wolfCose_ScratchOverlaps(const uint8_t* scratch,
+    size_t scratchSz, const uint8_t* a, size_t aLen, const uint8_t* b,
+    size_t bLen, const uint8_t* c, size_t cLen, const uint8_t* d, size_t dLen);
 #ifdef WOLFCOSE_TEST_ZEROIZE_HOOK
 /* Test build records every scrub (pointer, length) so unit tests can assert a
  * given call site ran. Defined by the test translation unit. */

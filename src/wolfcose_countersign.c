@@ -1156,29 +1156,6 @@ static int wolfCose_CounterVerifyTbs(const WOLFCOSE_KEY* key, int32_t alg,
 }
 #endif /* WOLFCOSE_COUNTERSIGN_VERIFY */
 
-/* unsigned char keeps the object-to-byte view within the character exception. */
-static int wolfCose_RangesOverlap(const unsigned char* a, size_t aLen,
-                                  const unsigned char* b, size_t bLen)
-{
-    int overlaps = 0;
-
-    if ((aLen != 0u) && (bLen != 0u)) {
-        size_t i;
-
-        for (i = 0u; (i < aLen) && (overlaps == 0); i++) {
-            if (&a[i] == b) {
-                overlaps = 1;
-            }
-        }
-        for (i = 0u; (i < bLen) && (overlaps == 0); i++) {
-            if (&b[i] == a) {
-                overlaps = 1;
-            }
-        }
-    }
-    return overlaps;
-}
-
 #if defined(WOLFCOSE_COUNTERSIGN_SIGN)
 /* Every check and size that attaching depends on follows from the expected
  * signature length alone, so this runs before any signer: a request that would

@@ -9307,6 +9307,299 @@ static void test_cose_symmetric_attachment(void)
     (void)scratch;
 }
 
+#if (defined(WOLFCOSE_HAVE_HMAC256) && defined(WOLFCOSE_MAC0_CREATE) && \
+     defined(WOLFCOSE_MAC0_VERIFY)) || \
+    (defined(WOLFCOSE_HAVE_HMAC256) && defined(WOLFCOSE_MAC_CREATE) && \
+     defined(WOLFCOSE_MAC_VERIFY)) || \
+    (defined(WOLFCOSE_HAVE_ES256) && \
+     ((defined(WOLFCOSE_SIGN1_SIGN) && defined(WOLFCOSE_SIGN1_VERIFY)) || \
+      (defined(WOLFCOSE_SIGN_SIGN) && defined(WOLFCOSE_SIGN_VERIFY))))
+/* kind: 0 Sign1, 1 Sign, 2 Mac0, 3 Mac. */
+static int test_verify_with_scratch_ex(int kind, const void* keyOrRcpt,
+    const uint8_t* in, size_t inSz, const uint8_t* det, size_t detLen,
+    const uint8_t* extAad, size_t extAadLen, uint8_t* scratch,
+    size_t scratchSz, WOLFCOSE_HDR* hdrOut, const uint8_t** decOut,
+    size_t* decLenOut)
+{
+    WOLFCOSE_HDR localHdr;
+    WOLFCOSE_HDR* hdr = (hdrOut != NULL) ? hdrOut : &localHdr;
+    const uint8_t* localDec = NULL;
+    size_t localDecLen = 0u;
+    const uint8_t** decPtr = (decOut != NULL) ? decOut : &localDec;
+    size_t* decLenPtr = (decLenOut != NULL) ? decLenOut : &localDecLen;
+    int ret = WOLFCOSE_E_INVALID_ARG;
+
+    if (kind == 0) {
+#if defined(WOLFCOSE_SIGN1_VERIFY)
+        ret = wc_CoseSign1_Verify((const WOLFCOSE_KEY*)keyOrRcpt, in, inSz,
+            det, detLen, extAad, extAadLen, scratch, scratchSz, hdr, decPtr,
+            decLenPtr);
+#endif
+    }
+    else if (kind == 1) {
+#if defined(WOLFCOSE_SIGN_VERIFY)
+        ret = wc_CoseSign_Verify((const WOLFCOSE_KEY*)keyOrRcpt, 0u, in, inSz,
+            det, detLen, extAad, extAadLen, scratch, scratchSz, hdr, decPtr,
+            decLenPtr);
+#endif
+    }
+    else if (kind == 2) {
+#if defined(WOLFCOSE_MAC0_VERIFY)
+        ret = wc_CoseMac0_Verify((const WOLFCOSE_KEY*)keyOrRcpt, in, inSz,
+            det, detLen, extAad, extAadLen, scratch, scratchSz, hdr, decPtr,
+            decLenPtr);
+#endif
+    }
+    else {
+#if defined(WOLFCOSE_MAC_VERIFY)
+        ret = wc_CoseMac_Verify((const WOLFCOSE_RECIPIENT*)keyOrRcpt, 0u, in,
+            inSz, det, detLen, extAad, extAadLen, scratch, scratchSz, hdr,
+            decPtr, decLenPtr);
+#endif
+    }
+    return ret;
+}
+
+static int test_verify_with_scratch(int kind, const void* keyOrRcpt,
+    const uint8_t* in, size_t inSz, const uint8_t* det, size_t detLen,
+    const uint8_t* extAad, size_t extAadLen, uint8_t* scratch,
+    size_t scratchSz, WOLFCOSE_HDR* hdrOut)
+{
+    return test_verify_with_scratch_ex(kind, keyOrRcpt, in, inSz, det,
+        detLen, extAad, extAadLen, scratch, scratchSz, hdrOut, NULL, NULL);
+}
+
+/* A verifier rejects a scratch buffer that shares bytes with its message or
+ * external AAD, and leaves the caller's message intact. */
+static void test_verify_scratch_alias_one(int kind, const void* keyOrRcpt,
+    const uint8_t* msg, size_t msgLen, const char* name)
+{
+    static union {
+        WOLFCOSE_HDR h;
+        uint8_t b[1024];
+    } hdrRegion;
+    static union {
+        const uint8_t* p;
+        uint8_t b[1024];
+    } decRegion;
+    static union {
+        size_t n;
+        uint8_t b[1024];
+    } decLenRegion;
+    static uint8_t region[2048];
+    static uint8_t scratch[1024];
+    static const uint8_t aad[] = { 0x61u, 0x61u, 0x64u };
+    int ret;
+
+    (void)name;
+    ret = (msgLen <= 512u) ? 0 : -1;
+    TEST_ASSERT(ret == 0, "scratch alias message fits");
+    if (ret == 0) {
+        (void)XMEMSET(region, 0, sizeof(region));
+        (void)XMEMCPY(region, msg, msgLen);
+        ret = test_verify_with_scratch(kind, keyOrRcpt, region, msgLen,
+            NULL, 0u, aad, sizeof(aad), scratch, sizeof(scratch), NULL);
+        TEST_ASSERT(ret == WOLFCOSE_SUCCESS, "scratch alias baseline verifies");
+        ret = test_verify_with_scratch(kind, keyOrRcpt, region, msgLen,
+            NULL, 0u, aad, sizeof(aad), region, sizeof(region), NULL);
+        TEST_ASSERT(ret == WOLFCOSE_E_INVALID_ARG,
+                    "verify rejects scratch equal to the message");
+        ret = test_verify_with_scratch(kind, keyOrRcpt, region, msgLen,
+            NULL, 0u, aad, sizeof(aad), &region[msgLen - 1u], 1024u, NULL);
+        TEST_ASSERT(ret == WOLFCOSE_E_INVALID_ARG,
+                    "verify rejects scratch over the message tail");
+        TEST_ASSERT(XMEMCMP(region, msg, msgLen) == 0,
+                    "rejected verify leaves the message intact");
+        (void)XMEMCPY(&scratch[100], aad, sizeof(aad));
+        ret = test_verify_with_scratch(kind, keyOrRcpt, region, msgLen,
+            NULL, 0u, &scratch[100], sizeof(aad), scratch, sizeof(scratch),
+            NULL);
+        TEST_ASSERT(ret == WOLFCOSE_E_INVALID_ARG,
+                    "verify rejects external AAD inside scratch");
+        ret = test_verify_with_scratch(kind, keyOrRcpt, region, msgLen,
+            NULL, 0u, aad, sizeof(aad), hdrRegion.b, sizeof(hdrRegion.b),
+            &hdrRegion.h);
+        TEST_ASSERT(ret == WOLFCOSE_E_INVALID_ARG,
+                    "verify rejects a header inside scratch");
+        ret = test_verify_with_scratch_ex(kind, keyOrRcpt, region, msgLen,
+            NULL, 0u, aad, sizeof(aad), decRegion.b, sizeof(decRegion.b),
+            NULL, &decRegion.p, NULL);
+        TEST_ASSERT(ret == WOLFCOSE_E_INVALID_ARG,
+                    "verify rejects a payload pointer inside scratch");
+        ret = test_verify_with_scratch_ex(kind, keyOrRcpt, region, msgLen,
+            NULL, 0u, aad, sizeof(aad), decLenRegion.b,
+            sizeof(decLenRegion.b), NULL, NULL, &decLenRegion.n);
+        TEST_ASSERT(ret == WOLFCOSE_E_INVALID_ARG,
+                    "verify rejects a payload length inside scratch");
+    }
+}
+
+/* A detached-payload verifier rejects a payload inside scratch and leaves the
+ * payload intact. */
+static void test_verify_scratch_alias_detached(int kind, const void* keyOrRcpt,
+    const uint8_t* msg, size_t msgLen, const uint8_t* det, size_t detLen)
+{
+    static uint8_t scratch[1024];
+    static const uint8_t aad[] = { 0x61u, 0x61u, 0x64u };
+    int ret;
+
+    ret = test_verify_with_scratch(kind, keyOrRcpt, msg, msgLen, det, detLen,
+        aad, sizeof(aad), scratch, sizeof(scratch), NULL);
+    TEST_ASSERT(ret == WOLFCOSE_SUCCESS, "detached alias baseline verifies");
+    (void)XMEMCPY(&scratch[200], det, detLen);
+    ret = test_verify_with_scratch(kind, keyOrRcpt, msg, msgLen,
+        &scratch[200], detLen, aad, sizeof(aad), scratch, sizeof(scratch), NULL);
+    TEST_ASSERT((ret == WOLFCOSE_E_INVALID_ARG) &&
+                (XMEMCMP(&scratch[200], det, detLen) == 0),
+                "verify rejects a detached payload inside scratch");
+}
+
+#endif
+
+static void test_cose_verify_scratch_alias(void)
+{
+    static const uint8_t keyBytes[32] = { 0x4Bu };
+    static const uint8_t payload[] = { 0x70u, 0x71u };
+    static const uint8_t aad[] = { 0x61u, 0x61u, 0x64u };
+    static uint8_t scratch[1024];
+    static uint8_t out[512];
+    WOLFCOSE_KEY macKey;
+    WOLFCOSE_RECIPIENT rcpt;
+    size_t outLen = 0u;
+    int ret;
+#if defined(WOLFCOSE_HAVE_ES256) && \
+    ((defined(WOLFCOSE_SIGN1_SIGN) && defined(WOLFCOSE_SIGN1_VERIFY)) || \
+     (defined(WOLFCOSE_SIGN_SIGN) && defined(WOLFCOSE_SIGN_VERIFY)))
+    WOLFCOSE_KEY eccCose;
+    ecc_key ecc;
+    WC_RNG rng;
+    int eccInit = 0;
+#if defined(WOLFCOSE_SIGN_SIGN) && defined(WOLFCOSE_SIGN_VERIFY)
+    WOLFCOSE_SIGNATURE signer;
+#endif
+#endif
+
+    TEST_LOG("  [Verify scratch alias]\n");
+    (void)wc_CoseKey_Init(&macKey);
+    ret = wc_CoseKey_SetSymmetric(&macKey, keyBytes, sizeof(keyBytes));
+    TEST_ASSERT(ret == 0, "scratch alias mac key");
+#if defined(WOLFCOSE_HAVE_HMAC256) && defined(WOLFCOSE_MAC0_CREATE) && \
+    defined(WOLFCOSE_MAC0_VERIFY)
+    if (ret == 0) {
+        ret = wc_CoseMac0_Create(&macKey, WOLFCOSE_ALG_HMAC_256_256, NULL, 0,
+            payload, sizeof(payload), NULL, 0, aad, sizeof(aad),
+            scratch, sizeof(scratch), out, sizeof(out), &outLen);
+        TEST_ASSERT(ret == 0, "scratch alias mac0 create");
+        if (ret == 0) {
+            test_verify_scratch_alias_one(2, &macKey, out, outLen, "mac0");
+            ret = wc_CoseMac0_Create(&macKey, WOLFCOSE_ALG_HMAC_256_256,
+                NULL, 0, NULL, 0, payload, sizeof(payload), aad, sizeof(aad),
+                scratch, sizeof(scratch), out, sizeof(out), &outLen);
+            TEST_ASSERT(ret == 0, "scratch alias detached mac0 create");
+        }
+        if (ret == 0) {
+            test_verify_scratch_alias_detached(2, &macKey, out, outLen,
+                payload, sizeof(payload));
+        }
+    }
+#endif
+#if defined(WOLFCOSE_HAVE_HMAC256) && defined(WOLFCOSE_MAC_CREATE) && \
+    defined(WOLFCOSE_MAC_VERIFY)
+    rcpt.algId = WOLFCOSE_ALG_DIRECT;
+    rcpt.key = &macKey;
+    rcpt.kid = NULL;
+    rcpt.kidLen = 0u;
+    ret = wc_CoseMac_Create(&rcpt, 1, WOLFCOSE_ALG_HMAC_256_256,
+        payload, sizeof(payload), NULL, 0, aad, sizeof(aad),
+        scratch, sizeof(scratch), out, sizeof(out), &outLen);
+    TEST_ASSERT(ret == 0, "scratch alias mac create");
+    if (ret == 0) {
+        test_verify_scratch_alias_one(3, &rcpt, out, outLen, "mac");
+        ret = wc_CoseMac_Create(&rcpt, 1, WOLFCOSE_ALG_HMAC_256_256,
+            NULL, 0, payload, sizeof(payload), aad, sizeof(aad),
+            scratch, sizeof(scratch), out, sizeof(out), &outLen);
+        TEST_ASSERT(ret == 0, "scratch alias detached mac create");
+    }
+    if (ret == 0) {
+        test_verify_scratch_alias_detached(3, &rcpt, out, outLen,
+            payload, sizeof(payload));
+    }
+#endif
+    (void)rcpt;
+#if defined(WOLFCOSE_HAVE_ES256) && \
+    ((defined(WOLFCOSE_SIGN1_SIGN) && defined(WOLFCOSE_SIGN1_VERIFY)) || \
+     (defined(WOLFCOSE_SIGN_SIGN) && defined(WOLFCOSE_SIGN_VERIFY)))
+    ret = wc_InitRng(&rng);
+    TEST_ASSERT(ret == 0, "scratch alias rng");
+    if (ret == 0) {
+        ret = wc_ecc_init(&ecc);
+        if (ret == 0) {
+            eccInit = 1;
+            ret = wc_ecc_make_key(&rng, 32, &ecc);
+        }
+        if (ret == 0) {
+            (void)wc_CoseKey_Init(&eccCose);
+            ret = wc_CoseKey_SetEcc(&eccCose, WOLFCOSE_CRV_P256, &ecc);
+        }
+        TEST_ASSERT(ret == 0, "scratch alias ecc key");
+        if (ret == 0) {
+#if defined(WOLFCOSE_SIGN1_SIGN) && defined(WOLFCOSE_SIGN1_VERIFY)
+            ret = wc_CoseSign1_Sign(&eccCose, WOLFCOSE_ALG_ESP256, NULL, 0,
+                payload, sizeof(payload), NULL, 0, aad, sizeof(aad),
+                scratch, sizeof(scratch), out, sizeof(out), &outLen, &rng);
+            TEST_ASSERT(ret == 0, "scratch alias sign1 create");
+            if (ret == 0) {
+                test_verify_scratch_alias_one(0, &eccCose, out, outLen,
+                                              "sign1");
+                ret = wc_CoseSign1_Sign(&eccCose, WOLFCOSE_ALG_ESP256, NULL,
+                    0, NULL, 0, payload, sizeof(payload), aad, sizeof(aad),
+                    scratch, sizeof(scratch), out, sizeof(out), &outLen,
+                    &rng);
+                TEST_ASSERT(ret == 0, "scratch alias detached sign1 create");
+            }
+            if (ret == 0) {
+                test_verify_scratch_alias_detached(0, &eccCose, out, outLen,
+                    payload, sizeof(payload));
+            }
+#endif
+#if defined(WOLFCOSE_SIGN_SIGN) && defined(WOLFCOSE_SIGN_VERIFY)
+            signer.algId = WOLFCOSE_ALG_ESP256;
+            signer.key = &eccCose;
+            signer.kid = NULL;
+            signer.kidLen = 0u;
+            ret = wc_CoseSign_Sign(&signer, 1, payload, sizeof(payload),
+                NULL, 0, aad, sizeof(aad), scratch, sizeof(scratch),
+                out, sizeof(out), &outLen, &rng);
+            TEST_ASSERT(ret == 0, "scratch alias sign create");
+            if (ret == 0) {
+                test_verify_scratch_alias_one(1, &eccCose, out, outLen,
+                                              "sign");
+                ret = wc_CoseSign_Sign(&signer, 1, NULL, 0,
+                    payload, sizeof(payload), aad, sizeof(aad), scratch,
+                    sizeof(scratch), out, sizeof(out), &outLen, &rng);
+                TEST_ASSERT(ret == 0, "scratch alias detached sign create");
+            }
+            if (ret == 0) {
+                test_verify_scratch_alias_detached(1, &eccCose, out, outLen,
+                    payload, sizeof(payload));
+            }
+#endif
+            wc_CoseKey_Free(&eccCose);
+        }
+        if (eccInit != 0) {
+            (void)wc_ecc_free(&ecc);
+        }
+        (void)wc_FreeRng(&rng);
+    }
+#endif
+    (void)payload;
+    (void)aad;
+    (void)out;
+    (void)scratch;
+    (void)outLen;
+    wc_CoseKey_Free(&macKey);
+}
+
 #if defined(WOLFCOSE_HAVE_ES256) || defined(WOLFCOSE_HAVE_EDDSA) || \
     defined(WOLFCOSE_HAVE_ED448) || defined(WOLFCOSE_HAVE_MLDSA) || \
     (defined(WOLFCOSE_HAVE_RSAPSS) && defined(WOLFSSL_KEY_GEN))
@@ -12291,6 +12584,14 @@ static void test_cose_hpke_key_validation(const WOLFCOSE_KEY* validKey)
 
 static void test_cose_hpke_encrypt0(void)
 {
+    static union {
+        WOLFCOSE_HDR h;
+        uint8_t b[512];
+    } hpkeHdrRegion;
+    static union {
+        size_t n;
+        uint8_t b[512];
+    } hpkeLenRegion;
     WOLFCOSE_KEY recipientKey;
     WOLFCOSE_KEY wrongKey;
 #if defined(HAVE_ECC_KOBLITZ)
@@ -12466,6 +12767,22 @@ static void test_cose_hpke_encrypt0(void)
         TEST_ASSERT(ret == WOLFCOSE_E_INVALID_ARG,
                     "hpke encrypt0 attached message rejects detached ciphertext");
         ret = wc_CoseHpkeEncrypt0_Decrypt(&recipientKey, out, outLen,
+            NULL, 0u, aad, sizeof(aad) - 1u, out, outLen, &hdr,
+            plaintext, sizeof(plaintext), &plaintextLen);
+        TEST_ASSERT(ret == WOLFCOSE_E_INVALID_ARG,
+                    "hpke encrypt0 decrypt rejects scratch over the message");
+        ret = wc_CoseHpkeEncrypt0_Decrypt(&recipientKey, out, outLen,
+            NULL, 0u, aad, sizeof(aad) - 1u, plaintext, sizeof(plaintext),
+            &hdr, plaintext, sizeof(plaintext), &plaintextLen);
+        TEST_ASSERT(ret == WOLFCOSE_E_INVALID_ARG,
+                    "hpke encrypt0 decrypt rejects scratch over the plaintext");
+        ret = wc_CoseHpkeEncrypt0_Decrypt(&recipientKey, out, outLen,
+            NULL, 0u, aad, sizeof(aad) - 1u,
+            scratch, sizeof(scratch), &hdr,
+            plaintext, sizeof(plaintext), &plaintextLen);
+        TEST_ASSERT(ret == WOLFCOSE_SUCCESS,
+                    "hpke encrypt0 message survives a rejected alias");
+        ret = wc_CoseHpkeEncrypt0_Decrypt(&recipientKey, out, outLen,
             NULL, 0u, aad, sizeof(aad) - 1u,
             scratch, sizeof(scratch), &hdr,
             plaintext, sizeof(plaintext), &plaintextLen);
@@ -12525,6 +12842,26 @@ static void test_cose_hpke_encrypt0(void)
             TEST_ASSERT((plaintextLen == (sizeof(payload) - 1u)) &&
                         (memcmp(plaintext, payload, plaintextLen) == 0),
                         "hpke encrypt0 detached payload matches");
+            (void)XMEMCPY(&scratch[64], detached, detachedLen);
+            ret = wc_CoseHpkeEncrypt0_Decrypt(&recipientKey, out, outLen,
+                &scratch[64], detachedLen, aad, sizeof(aad) - 1u,
+                scratch, sizeof(scratch), &hdr,
+                plaintext, sizeof(plaintext), &plaintextLen);
+            TEST_ASSERT((ret == WOLFCOSE_E_INVALID_ARG) &&
+                        (XMEMCMP(&scratch[64], detached, detachedLen) == 0),
+                        "hpke encrypt0 rejects detached ciphertext in scratch");
+            ret = wc_CoseHpkeEncrypt0_Decrypt(&recipientKey, out, outLen,
+                detached, detachedLen, aad, sizeof(aad) - 1u,
+                hpkeHdrRegion.b, sizeof(hpkeHdrRegion.b), &hpkeHdrRegion.h,
+                plaintext, sizeof(plaintext), &plaintextLen);
+            TEST_ASSERT(ret == WOLFCOSE_E_INVALID_ARG,
+                        "hpke encrypt0 decrypt rejects a header inside scratch");
+            ret = wc_CoseHpkeEncrypt0_Decrypt(&recipientKey, out, outLen,
+                detached, detachedLen, aad, sizeof(aad) - 1u,
+                hpkeLenRegion.b, sizeof(hpkeLenRegion.b), &hdr,
+                plaintext, sizeof(plaintext), &hpkeLenRegion.n);
+            TEST_ASSERT(ret == WOLFCOSE_E_INVALID_ARG,
+                        "hpke decrypt rejects a plaintext length in scratch");
         }
     }
     if (recipientKeyInited != 0) {
@@ -32035,6 +32372,7 @@ int test_cose(void)
 #endif
     test_cose_key_encode_size_exact();
     test_cose_symmetric_attachment();
+    test_cose_verify_scratch_alias();
 #if defined(WOLFCOSE_TEST_ZEROIZE_HOOK) && defined(WOLFCOSE_KEY_WRAP) && \
     defined(WOLFCOSE_HAVE_AESGCM) && defined(WOLFCOSE_ENCRYPT_ENCRYPT) && \
     defined(WOLFCOSE_ENCRYPT_DECRYPT)

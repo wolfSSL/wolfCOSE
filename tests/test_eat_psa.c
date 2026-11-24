@@ -1051,6 +1051,9 @@ static void test_eat_psa_verify_argument_guards(const WOLFCOSE_KEY* key,
 #if defined(WOLFCOSE_EAT_PSA_UEID_RESOLVER)
     EAT_PSA_RESOLVER_CTX resolver;
 #endif
+#if defined(SIZE_MAX) && (SIZE_MAX > 0xFFFFFFFFUL)
+    uint8_t tiny[4] = { 0 };
+#endif
     int ret;
 
     (void)printf("  [RFC 9783 verifier argument contracts]\n");
@@ -1111,7 +1114,53 @@ static void test_eat_psa_verify_argument_guards(const WOLFCOSE_KEY* key,
                 XMEMCMP(token.nonce.data, kNonce, sizeof(kNonce)) == 0,
         "preserve expected nonce that aliases verification output");
 
+    if (inSz < scratchSz) {
+        (void)XMEMCPY(scratch, in, inSz);
+        (void)XMEMSET(&token, 0xA5, sizeof(token));
+        ret = wc_CoseEatPsaToken_Verify(key, scratch, inSz - 1u, kNonce,
+            sizeof(kNonce), scratch, scratchSz, &token);
+        TEST_ASSERT(ret == WOLFCOSE_E_INVALID_ARG &&
+                    test_eat_psa_token_is_zero(&token) != 0,
+            "reject PSA input inside scratch before parsing it");
+    }
+#if defined(SIZE_MAX) && (SIZE_MAX > 0xFFFFFFFFUL)
+    ret = wc_CoseEatPsaToken_Verify(key, tiny, (size_t)0xFFFFFFFFu + 1u,
+        kNonce, sizeof(kNonce), scratch, scratchSz, &token);
+    TEST_ASSERT(ret == WOLFCOSE_E_INVALID_ARG,
+        "reject an oversized PSA input length");
+    ret = wc_CoseEatPsaToken_Verify(key, in, inSz, kNonce, sizeof(kNonce),
+        tiny, (size_t)0xFFFFFFFFu + 1u, &token);
+    TEST_ASSERT(ret == WOLFCOSE_E_INVALID_ARG,
+        "reject an oversized PSA scratch length");
+#endif
+
 #if defined(WOLFCOSE_EAT_PSA_UEID_RESOLVER)
+    resolver.key = key;
+    resolver.called = 0;
+    resolver.fail = 1;
+    resolver.receivedProfile = WOLFCOSE_EAT_PSA_PROFILE_NONE;
+    resolver.receivedAlg = WOLFCOSE_ALG_UNSET;
+    if (inSz < scratchSz) {
+        (void)XMEMCPY(scratch, in, inSz);
+        ret = wc_CoseEatPsaToken_VerifyByUeid(test_eat_psa_resolve, &resolver,
+            scratch, inSz, kNonce, sizeof(kNonce), scratch, scratchSz,
+            &token);
+        TEST_ASSERT(ret == WOLFCOSE_E_INVALID_ARG && resolver.called == 0,
+            "reject UEID-resolver input inside scratch before resolving");
+    }
+#if defined(SIZE_MAX) && (SIZE_MAX > 0xFFFFFFFFUL)
+    ret = wc_CoseEatPsaToken_VerifyByUeid(test_eat_psa_resolve, &resolver,
+        tiny, (size_t)0xFFFFFFFFu + 1u, kNonce, sizeof(kNonce), scratch,
+        scratchSz, &token);
+    TEST_ASSERT(ret == WOLFCOSE_E_INVALID_ARG && resolver.called == 0,
+        "reject an oversized UEID-resolver input length");
+    ret = wc_CoseEatPsaToken_VerifyByUeid(test_eat_psa_resolve, &resolver,
+        in, inSz, kNonce, sizeof(kNonce), tiny, (size_t)0xFFFFFFFFu + 1u,
+        &token);
+    TEST_ASSERT(ret == WOLFCOSE_E_INVALID_ARG && resolver.called == 0,
+        "reject an oversized UEID-resolver scratch length");
+#endif
+
     resolver.key = key;
     resolver.called = 0;
     resolver.fail = 0;

@@ -84,6 +84,43 @@ WOLFCOSE_LOCAL void wolfCose_ForceZero(void* mem, size_t len)
 #endif
 }
 
+/* unsigned char keeps the object-to-byte view within the character exception. */
+int wolfCose_RangesOverlap(const unsigned char* a, size_t aLen,
+                           const unsigned char* b, size_t bLen)
+{
+    int overlaps = 0;
+
+    if ((a != NULL) && (b != NULL) && (aLen != 0u) && (bLen != 0u)) {
+        /* uintptr_t is used intentionally: relational comparison of pointers
+         * to unrelated caller-owned objects is not defined by ISO C. */
+        uintptr_t aStart = (uintptr_t)a;
+        uintptr_t bStart = (uintptr_t)b;
+
+        if ((aStart <= bStart) && ((bStart - aStart) < (uintptr_t)aLen)) {
+            overlaps = 1;
+        }
+        else if ((aStart > bStart) &&
+                 ((aStart - bStart) < (uintptr_t)bLen)) {
+            overlaps = 1;
+        }
+        else {
+            /* The nonempty ranges are disjoint. */
+        }
+    }
+    return overlaps;
+}
+
+int wolfCose_ScratchOverlaps(const uint8_t* scratch, size_t scratchSz,
+    const uint8_t* a, size_t aLen, const uint8_t* b, size_t bLen,
+    const uint8_t* c, size_t cLen, const uint8_t* d, size_t dLen)
+{
+    return ((wolfCose_RangesOverlap(scratch, scratchSz, a, aLen) != 0) ||
+            (wolfCose_RangesOverlap(scratch, scratchSz, b, bLen) != 0) ||
+            (wolfCose_RangesOverlap(scratch, scratchSz, c, cLen) != 0) ||
+            (wolfCose_RangesOverlap(scratch, scratchSz, d, dLen) != 0)) ?
+        1 : 0;
+}
+
 #if defined(WOLFCOSE_HAVE_MLDSA) && defined(WOLFCOSE_KEY_DECODE) && \
     defined(WC_MLDSA_CACHE_PRIV_VECTORS)
 /* Older wolfSSL releases free the cached s1/s2/t0 allocation unwiped in

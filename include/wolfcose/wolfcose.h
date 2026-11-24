@@ -1247,6 +1247,9 @@ WOLFCOSE_API int wc_CoseSign1_SignSize_ex(const WOLFCOSE_KEY* key,
  * \param extAad          External additional authenticated data (NULL if none).
  * \param extAadLen       External AAD length.
  * \param scratch         Working buffer for Sig_structure reconstruction.
+ *                        Must not overlap in, the detached payload, extAad,
+ *                        hdr, payload or payloadLen; an overlap returns
+ *                        WOLFCOSE_E_INVALID_ARG.
  * \param scratchSz       Scratch buffer size.
  * \param hdr             Output: parsed COSE headers. flags field indicates detached.
  * \param payload         Output: zero-copy pointer to payload (NULL if detached).
@@ -1471,6 +1474,9 @@ WOLFCOSE_API int wc_CoseHpkeEncrypt0_Encrypt(
  * \param extAad         External additional authenticated data (NULL if none).
  * \param extAadLen      External additional authenticated data length.
  * \param scratch        Working buffer for Enc_structure reconstruction.
+ *                       Must not overlap in, detachedCt, extAad, hdr, plaintext
+ *                       or plaintextLen; an overlap returns
+ *                       WOLFCOSE_E_INVALID_ARG.
  * \param scratchSz      Working buffer size.
  * \param hdr            Output: parsed COSE headers; only protected fields
  *                       are authenticated.
@@ -1543,6 +1549,9 @@ WOLFCOSE_API int wc_CoseMac0_Create(const WOLFCOSE_KEY* key, int32_t alg,
  * \param extAad          External additional authenticated data (NULL if none).
  * \param extAadLen       External AAD length.
  * \param scratch         Working buffer for MAC_structure reconstruction.
+ *                        Must not overlap in, the detached payload, extAad,
+ *                        hdr, payload or payloadLen; an overlap returns
+ *                        WOLFCOSE_E_INVALID_ARG.
  * \param scratchSz       Scratch buffer size.
  * \param hdr             Output: parsed COSE headers. flags field indicates detached.
  * \param payload         Output: zero-copy pointer to payload (NULL if detached).
@@ -1621,6 +1630,9 @@ WOLFCOSE_API int wc_CoseSign_Sign(const WOLFCOSE_SIGNATURE* signers,
  * \param extAad          External additional authenticated data (NULL if none).
  * \param extAadLen       External AAD length.
  * \param scratch         Working buffer for Sig_structure reconstruction.
+ *                        Must not overlap in, the detached payload, extAad,
+ *                        hdr, payload or payloadLen; an overlap returns
+ *                        WOLFCOSE_E_INVALID_ARG.
  * \param scratchSz       Scratch buffer size.
  * \param hdr             Output: parsed COSE headers (body level).
  * \param payload         Output: zero-copy pointer to payload (NULL if detached).
@@ -1791,6 +1803,9 @@ WOLFCOSE_API int wc_CoseMac_Create(const WOLFCOSE_RECIPIENT* recipients,
  * \param extAad           External additional authenticated data (NULL if none).
  * \param extAadLen        External AAD length.
  * \param scratch          Working buffer for MAC_structure reconstruction.
+ *                         Must not overlap in, the detached payload, extAad,
+ *                         hdr, payload or payloadLen; an overlap returns
+ *                         WOLFCOSE_E_INVALID_ARG.
  * \param scratchSz        Scratch buffer size.
  * \param hdr              Output: parsed COSE headers.
  * \param payload          Output: zero-copy pointer to payload (NULL if detached).

@@ -139,32 +139,10 @@ static int wolfCose_EatPsaConstantCompare(const uint8_t* a, const uint8_t* b,
 #endif
 
 #if defined(WOLFCOSE_EAT_PSA_ISSUE)
-/* unsigned char keeps the object-to-byte view within the character exception. */
 static int wolfCose_EatPsaBuffersOverlap(const unsigned char* a, size_t aSz,
     const unsigned char* b, size_t bSz)
 {
-    int overlap = 0;
-
-    if ((a != NULL) && (b != NULL) && (aSz != 0u) && (bSz != 0u)) {
-        /* uintptr_t is used intentionally: relational comparison of pointers
-         * to unrelated caller-owned objects is not defined by ISO C. */
-        uintptr_t aStart = (uintptr_t)a;
-        uintptr_t bStart = (uintptr_t)b;
-
-        if ((aStart <= bStart) &&
-            ((bStart - aStart) < (uintptr_t)aSz)) {
-            overlap = 1;
-        }
-        else if ((aStart > bStart) &&
-                 ((aStart - bStart) < (uintptr_t)bSz)) {
-            overlap = 1;
-        }
-        else {
-            /* The nonempty buffer ranges are disjoint. */
-        }
-    }
-
-    return overlap;
+    return wolfCose_RangesOverlap(a, aSz, b, bSz);
 }
 
 static int wolfCose_EatPsaSpanOverlapsBuffer(
@@ -1497,6 +1475,16 @@ int wc_CoseEatPsaToken_Verify(const WOLFCOSE_KEY* key,
          (expectedNonceLen != 64u))) {
         ret = WOLFCOSE_E_INVALID_ARG;
     }
+#ifdef WOLFCOSE_CHECK_WORD32_LEN
+    else if ((wolfCose_LenFitsWord32(inSz) == 0) ||
+             (wolfCose_LenFitsWord32(scratchSz) == 0)) {
+        ret = WOLFCOSE_E_INVALID_ARG;
+    }
+#endif
+    else if (wolfCose_ScratchOverlaps(scratch, scratchSz, in, inSz,
+                 NULL, 0u, NULL, 0u, NULL, 0u) != 0) {
+        ret = WOLFCOSE_E_INVALID_ARG;
+    }
     else {
         (void)XMEMCPY(expectedNonceCopy, expectedNonce, expectedNonceLen);
         (void)XMEMSET(token, 0, sizeof(*token));
@@ -1570,6 +1558,16 @@ int wc_CoseEatPsaToken_VerifyByUeid(WOLFCOSE_EAT_PSA_KEY_RESOLVER resolver,
         (scratch == NULL) || (token == NULL) ||
         ((expectedNonceLen != 32u) && (expectedNonceLen != 48u) &&
          (expectedNonceLen != 64u))) {
+        ret = WOLFCOSE_E_INVALID_ARG;
+    }
+#ifdef WOLFCOSE_CHECK_WORD32_LEN
+    else if ((wolfCose_LenFitsWord32(inSz) == 0) ||
+             (wolfCose_LenFitsWord32(scratchSz) == 0)) {
+        ret = WOLFCOSE_E_INVALID_ARG;
+    }
+#endif
+    else if (wolfCose_ScratchOverlaps(scratch, scratchSz, in, inSz,
+                 NULL, 0u, NULL, 0u, NULL, 0u) != 0) {
         ret = WOLFCOSE_E_INVALID_ARG;
     }
     else {
