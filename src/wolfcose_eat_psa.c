@@ -88,7 +88,14 @@
 
 #if defined(WOLFCOSE_EAT_PSA_CURRENT) && \
     (defined(WOLFCOSE_EAT_PSA_TFM_FULL) || defined(WOLFCOSE_EAT_PSA_ISSUE))
-static const uint8_t kEatPsaTfmProfile[] = WOLFCOSE_EAT_PSA_PROFILE_TFM;
+/* The bytes of WOLFCOSE_EAT_PSA_PROFILE_TFM, without a terminator. */
+static const uint8_t kEatPsaTfmProfile[] = {
+    0x74u, 0x61u, 0x67u, 0x3Au, 0x70u, 0x73u, 0x61u, 0x63u,
+    0x65u, 0x72u, 0x74u, 0x69u, 0x66u, 0x69u, 0x65u, 0x64u,
+    0x2Eu, 0x6Fu, 0x72u, 0x67u, 0x2Cu, 0x32u, 0x30u, 0x32u,
+    0x33u, 0x3Au, 0x70u, 0x73u, 0x61u, 0x23u, 0x74u, 0x66u,
+    0x6Du
+};
 #endif
 /* RFC 9783 Section 5.1 allows CBOR variation serialization. Keep that
  * tolerance scoped to authenticated PSA/EAT parsing; the public CBOR API
@@ -545,7 +552,7 @@ int wc_CoseEatPsaToken_EncodeClaims(const WOLFCOSE_EAT_PSA_CLAIMS* claims,
     }
     if (ret == WOLFCOSE_SUCCESS) {
         ret = wc_CBOR_EncodeTstr(&ctx, kEatPsaTfmProfile,
-                                 sizeof(kEatPsaTfmProfile) - 1u);
+                                 sizeof(kEatPsaTfmProfile));
     }
     if ((ret == WOLFCOSE_SUCCESS) && (claims->bootSeed.data != NULL)) {
         ret = wc_CBOR_EncodeUint(&ctx, WOLFCOSE_EAT_PSA_LABEL_BOOT_SEED);
@@ -919,7 +926,7 @@ static int wolfCose_EatPsaSetProfile(WOLFCOSE_EAT_PSA_TOKEN* token,
     if (profile == WOLFCOSE_EAT_PSA_PROFILE_CURRENT) {
 #if defined(WOLFCOSE_EAT_PSA_CURRENT) && defined(WOLFCOSE_EAT_PSA_TFM_FULL)
         expected = kEatPsaTfmProfile;
-        expectedLen = sizeof(kEatPsaTfmProfile) - 1u;
+        expectedLen = sizeof(kEatPsaTfmProfile);
 #else
         /* RFC 9783 Section 5.2 requires a #tfm receiver to accept both
          * envelopes and every mandatory ESxxx/HMACxxx algorithm. A selective
@@ -930,11 +937,15 @@ static int wolfCose_EatPsaSetProfile(WOLFCOSE_EAT_PSA_TOKEN* token,
     }
     else if (profile == WOLFCOSE_EAT_PSA_PROFILE_OLD) {
 #if defined(WOLFCOSE_EAT_PSA_LEGACY)
-        static const uint8_t legacyProfile[] =
-            WOLFCOSE_EAT_PSA_PROFILE_LEGACY;
+        /* The bytes of WOLFCOSE_EAT_PSA_PROFILE_LEGACY. */
+        static const uint8_t legacyProfile[] = {
+            0x50u, 0x53u, 0x41u, 0x5Fu, 0x49u, 0x4Fu, 0x54u, 0x5Fu,
+            0x50u, 0x52u, 0x4Fu, 0x46u, 0x49u, 0x4Cu, 0x45u, 0x5Fu,
+            0x31u
+        };
 
         expected = legacyProfile;
-        expectedLen = sizeof(legacyProfile) - 1u;
+        expectedLen = sizeof(legacyProfile);
 #else
         ret = WOLFCOSE_E_EAT_PSA_PROFILE;
 #endif

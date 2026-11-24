@@ -518,10 +518,29 @@ static int wolfCose_BuildCounterStructure(
     const uint8_t* extAad, size_t extAadLen, uint8_t abbreviated,
     uint8_t legacy, uint8_t* scratch, size_t scratchSz, size_t* structLen)
 {
-    static const uint8_t contextCounter[] = "CounterSignature";
-    static const uint8_t contextCounter0[] = "CounterSignature0";
-    static const uint8_t contextCounterV2[] = "CounterSignatureV2";
-    static const uint8_t contextCounter0V2[] = "CounterSignature0V2";
+    /* "CounterSignature" */
+    static const uint8_t contextCounter[] = {
+        0x43u, 0x6Fu, 0x75u, 0x6Eu, 0x74u, 0x65u, 0x72u, 0x53u,
+        0x69u, 0x67u, 0x6Eu, 0x61u, 0x74u, 0x75u, 0x72u, 0x65u
+    };
+    /* "CounterSignature0" */
+    static const uint8_t contextCounter0[] = {
+        0x43u, 0x6Fu, 0x75u, 0x6Eu, 0x74u, 0x65u, 0x72u, 0x53u,
+        0x69u, 0x67u, 0x6Eu, 0x61u, 0x74u, 0x75u, 0x72u, 0x65u,
+        0x30u
+    };
+    /* "CounterSignatureV2" */
+    static const uint8_t contextCounterV2[] = {
+        0x43u, 0x6Fu, 0x75u, 0x6Eu, 0x74u, 0x65u, 0x72u, 0x53u,
+        0x69u, 0x67u, 0x6Eu, 0x61u, 0x74u, 0x75u, 0x72u, 0x65u,
+        0x56u, 0x32u
+    };
+    /* "CounterSignature0V2" */
+    static const uint8_t contextCounter0V2[] = {
+        0x43u, 0x6Fu, 0x75u, 0x6Eu, 0x74u, 0x65u, 0x72u, 0x53u,
+        0x69u, 0x67u, 0x6Eu, 0x61u, 0x74u, 0x75u, 0x72u, 0x65u,
+        0x30u, 0x56u, 0x32u
+    };
     int ret;
     WOLFCOSE_CBOR_CTX ctx;
     const uint8_t* context;
@@ -537,36 +556,36 @@ static int wolfCose_BuildCounterStructure(
         if (legacy != 0u) {
             if (abbreviated != 0u) {
                 context = contextCounter0;
-                contextLen = sizeof(contextCounter0) - 1u;
+                contextLen = sizeof(contextCounter0);
                 arrayCount = 4u;
             }
             else {
                 context = contextCounter;
-                contextLen = sizeof(contextCounter) - 1u;
+                contextLen = sizeof(contextCounter);
                 arrayCount = 5u;
             }
         }
         else if (abbreviated != 0u) {
             if (target->otherCount != 0u) {
                 context = contextCounter0V2;
-                contextLen = sizeof(contextCounter0V2) - 1u;
+                contextLen = sizeof(contextCounter0V2);
                 arrayCount = 5u;
             }
             else {
                 context = contextCounter0;
-                contextLen = sizeof(contextCounter0) - 1u;
+                contextLen = sizeof(contextCounter0);
                 arrayCount = 4u;
             }
         }
         else {
             if (target->otherCount != 0u) {
                 context = contextCounterV2;
-                contextLen = sizeof(contextCounterV2) - 1u;
+                contextLen = sizeof(contextCounterV2);
                 arrayCount = 6u;
             }
             else {
                 context = contextCounter;
-                contextLen = sizeof(contextCounter) - 1u;
+                contextLen = sizeof(contextCounter);
                 arrayCount = 5u;
             }
         }
