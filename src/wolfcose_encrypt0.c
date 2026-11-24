@@ -80,6 +80,7 @@ int wc_CoseEncrypt0_Encrypt(const WOLFCOSE_KEY* key, int32_t alg,
     uint8_t* out, size_t outSz, size_t* outLen)
 {
     int ret = WOLFCOSE_SUCCESS;
+    int scratchUsed = 0;
 #if defined(WOLFCOSE_HAVE_AESGCM) || defined(WOLFCOSE_HAVE_AESCCM)
     Aes aes;
     int aesInited = 0;
@@ -117,6 +118,11 @@ int wc_CoseEncrypt0_Encrypt(const WOLFCOSE_KEY* key, int32_t alg,
         ret = WOLFCOSE_E_INVALID_ARG;
     }
 #endif
+    if ((ret == WOLFCOSE_SUCCESS) &&
+        (wolfCose_ScratchOverlaps(scratch, scratchSz, payload, payloadLen,
+            detachedPayload, detachedSz, extAad, extAadLen, out, outSz) != 0)) {
+        ret = WOLFCOSE_E_INVALID_ARG;
+    }
 
     if ((ret == WOLFCOSE_SUCCESS) && (wolfCose_KeyIsSymmetric(key) == 0)) {
         ret = WOLFCOSE_E_COSE_KEY_TYPE;
@@ -158,6 +164,22 @@ int wc_CoseEncrypt0_Encrypt(const WOLFCOSE_KEY* key, int32_t alg,
         if ((ret == WOLFCOSE_SUCCESS) && (ivLen != expectedNonceLen)) {
             ret = WOLFCOSE_E_INVALID_ARG;
         }
+    }
+    /* The IV is checked once the nonce length has bounded ivLen. */
+    if ((ret == WOLFCOSE_SUCCESS) &&
+        (wolfCose_ScratchOverlaps(scratch, scratchSz, iv, ivLen,
+            NULL, 0u, NULL, 0u, NULL, 0u) != 0)) {
+        ret = WOLFCOSE_E_INVALID_ARG;
+    }
+    if ((ret == WOLFCOSE_SUCCESS) &&
+        (wolfCose_ScratchOverlaps(scratch, scratchSz,
+            (const uint8_t*)outLen, sizeof(*outLen),
+            (const uint8_t*)detachedLen, sizeof(*detachedLen),
+            NULL, 0u, NULL, 0u) != 0)) {
+        ret = WOLFCOSE_E_INVALID_ARG;
+    }
+    if (ret == WOLFCOSE_SUCCESS) {
+        scratchUsed = 1;
     }
 
     /* Encode protected headers */
@@ -419,7 +441,7 @@ int wc_CoseEncrypt0_Encrypt(const WOLFCOSE_KEY* key, int32_t alg,
         (void)wolfCose_ForceZero(&aes, sizeof(aes));
     }
 #endif
-    if (scratch != NULL) {
+    if ((scratch != NULL) && (scratchUsed != 0)) {
         (void)wolfCose_ForceZero(scratch, scratchSz);
     }
     if (ret != WOLFCOSE_SUCCESS) {
@@ -447,6 +469,7 @@ int wc_CoseEncrypt0_Decrypt(const WOLFCOSE_KEY* key,
     uint8_t* plaintext, size_t plaintextSz, size_t* plaintextLen)
 {
     int ret = WOLFCOSE_SUCCESS;
+    int scratchUsed = 0;
 #if defined(WOLFCOSE_HAVE_AESGCM) || defined(WOLFCOSE_HAVE_AESCCM)
     Aes aes;
     int aesInited = 0;
@@ -481,6 +504,21 @@ int wc_CoseEncrypt0_Decrypt(const WOLFCOSE_KEY* key,
         ret = WOLFCOSE_E_INVALID_ARG;
     }
 #endif
+    if ((ret == WOLFCOSE_SUCCESS) &&
+        (wolfCose_ScratchOverlaps(scratch, scratchSz, in, inSz,
+            detachedCt, detachedCtLen, extAad, extAadLen,
+            plaintext, plaintextSz) != 0)) {
+        ret = WOLFCOSE_E_INVALID_ARG;
+    }
+    if ((ret == WOLFCOSE_SUCCESS) &&
+        (wolfCose_ScratchOverlaps(scratch, scratchSz, (const uint8_t*)hdr,
+            sizeof(*hdr), (const uint8_t*)plaintextLen,
+            sizeof(*plaintextLen), NULL, 0u, NULL, 0u) != 0)) {
+        ret = WOLFCOSE_E_INVALID_ARG;
+    }
+    if (ret == WOLFCOSE_SUCCESS) {
+        scratchUsed = 1;
+    }
 
     if ((ret == WOLFCOSE_SUCCESS) && (wolfCose_KeyIsSymmetric(key) == 0)) {
         ret = WOLFCOSE_E_COSE_KEY_TYPE;
@@ -734,7 +772,7 @@ int wc_CoseEncrypt0_Decrypt(const WOLFCOSE_KEY* key,
         (void)wolfCose_ForceZero(&aes, sizeof(aes));
     }
 #endif
-    if (scratch != NULL) {
+    if ((scratch != NULL) && (scratchUsed != 0)) {
         (void)wolfCose_ForceZero(scratch, scratchSz);
     }
     /* Zero plaintext on failure to prevent unauthenticated data leak */
@@ -761,6 +799,7 @@ int wc_CoseHpkeEncrypt0_Encrypt(const WOLFCOSE_KEY* recipientKey,
     WC_RNG* rng)
 {
     int ret = WOLFCOSE_SUCCESS;
+    int scratchUsed = 0;
     uint8_t protectedBuf[WOLFCOSE_PROTECTED_HDR_MAX];
     uint8_t enc[WOLFCOSE_HPKE_0_ENC_SZ];
     size_t protectedLen = 0u;
@@ -792,6 +831,7 @@ int wc_CoseHpkeEncrypt0_Encrypt(const WOLFCOSE_KEY* recipientKey,
     }
 #ifdef WOLFCOSE_CHECK_WORD32_LEN
     else if ((wolfCose_LenFitsWord32(payloadLen) == 0) ||
+             (wolfCose_LenFitsWord32(kidLen) == 0) ||
              (wolfCose_LenFitsWord32(extAadLen) == 0) ||
              (wolfCose_LenFitsWord32(detachedSz) == 0) ||
              (wolfCose_LenFitsWord32(outSz) == 0) ||
@@ -799,8 +839,22 @@ int wc_CoseHpkeEncrypt0_Encrypt(const WOLFCOSE_KEY* recipientKey,
         ret = WOLFCOSE_E_INVALID_ARG;
     }
 #endif
+    else if (wolfCose_ScratchOverlaps(scratch, scratchSz, payload, payloadLen,
+                 detachedPayload, detachedSz, extAad, extAadLen, out, outSz) != 0) {
+        ret = WOLFCOSE_E_INVALID_ARG;
+    }
+    else if (wolfCose_ScratchOverlaps(scratch, scratchSz, kid, kidLen,
+                 NULL, 0u, NULL, 0u, NULL, 0u) != 0) {
+        ret = WOLFCOSE_E_INVALID_ARG;
+    }
+    else if (wolfCose_ScratchOverlaps(scratch, scratchSz,
+                 (const uint8_t*)outLen, sizeof(*outLen),
+                 (const uint8_t*)detachedLen, sizeof(*detachedLen),
+                 NULL, 0u, NULL, 0u) != 0) {
+        ret = WOLFCOSE_E_INVALID_ARG;
+    }
     else {
-        /* Input parameters are structurally valid. */
+        scratchUsed = 1;
     }
 
     if (ret == WOLFCOSE_SUCCESS) {
@@ -888,7 +942,7 @@ int wc_CoseHpkeEncrypt0_Encrypt(const WOLFCOSE_KEY* recipientKey,
     wolfCose_Hpke0SealFree(&sealCtx);
     (void)wolfCose_ForceZero(enc, sizeof(enc));
     (void)wolfCose_ForceZero(protectedBuf, sizeof(protectedBuf));
-    if (scratch != NULL) {
+    if ((scratch != NULL) && (scratchUsed != 0)) {
         (void)wolfCose_ForceZero(scratch, scratchSz);
     }
     if (ret != WOLFCOSE_SUCCESS) {
@@ -933,7 +987,7 @@ int wc_CoseHpkeEncrypt0_Decrypt(const WOLFCOSE_KEY* recipientKey,
     WOLFCOSE_HDR_STATE hdrState;
     WOLFCOSE_HPKE_HDR hpkeHdr;
     int algProtected = 0;
-    int scratchAliases = 0;
+    int scratchUsed = 0;
 
     if ((recipientKey == NULL) || (in == NULL) || (inSz == 0u) ||
         (scratch == NULL) || (hdr == NULL) || (plaintext == NULL) ||
@@ -952,16 +1006,15 @@ int wc_CoseHpkeEncrypt0_Decrypt(const WOLFCOSE_KEY* recipientKey,
     else if (wolfCose_ScratchOverlaps(scratch, scratchSz, in, inSz,
                  detachedCt, detachedCtLen, extAad, extAadLen,
                  plaintext, plaintextSz) != 0) {
-        scratchAliases = 1;
         ret = WOLFCOSE_E_INVALID_ARG;
     }
     else if (wolfCose_ScratchOverlaps(scratch, scratchSz, (const uint8_t*)hdr,
                  sizeof(*hdr), (const uint8_t*)plaintextLen,
                  sizeof(*plaintextLen), NULL, 0u, NULL, 0u) != 0) {
-        scratchAliases = 1;
         ret = WOLFCOSE_E_INVALID_ARG;
     }
     else {
+        scratchUsed = 1;
         (void)XMEMSET(hdr, 0, sizeof(*hdr));
         (void)XMEMSET(&hpkeHdr, 0, sizeof(hpkeHdr));
         ctx.cbuf = in;
@@ -1077,7 +1130,7 @@ int wc_CoseHpkeEncrypt0_Decrypt(const WOLFCOSE_KEY* recipientKey,
     }
 
     wolfCose_HdrClearOnFail(ret, hdr);
-    if ((scratch != NULL) && (scratchAliases == 0)) {
+    if ((scratch != NULL) && (scratchUsed != 0)) {
         (void)wolfCose_ForceZero(scratch, scratchSz);
     }
     if ((ret != WOLFCOSE_SUCCESS) && (plaintext != NULL)) {

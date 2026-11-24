@@ -1172,6 +1172,9 @@ WOLFCOSE_API int wc_CoseKey_Decode(WOLFCOSE_KEY* key, const uint8_t* in,
  * \param extAad          External additional authenticated data (NULL if none).
  * \param extAadLen       External AAD length.
  * \param scratch         Working buffer for Sig_structure.
+ *                        Must not overlap kid, payload, the detached payload,
+ *                        extAad, out or outLen; an overlap returns
+ *                        WOLFCOSE_E_INVALID_ARG.
  * \param scratchSz       Scratch buffer size.
  * \param out             Output buffer.
  * \param outSz           Output buffer size.
@@ -1371,6 +1374,9 @@ WOLFCOSE_API int wc_Cose_VerifyCounterSignature0(
  * \param extAad          External additional authenticated data (NULL if none).
  * \param extAadLen       External AAD length.
  * \param scratch         Working buffer for Enc_structure.
+ *                        Must not overlap iv, payload, detachedPayload, extAad,
+ *                        out, outLen or detachedLen; an overlap returns
+ *                        WOLFCOSE_E_INVALID_ARG.
  * \param scratchSz       Scratch buffer size.
  * \param out             Output buffer.
  * \param outSz           Output buffer size.
@@ -1399,6 +1405,9 @@ WOLFCOSE_API int wc_CoseEncrypt0_Encrypt(const WOLFCOSE_KEY* key, int32_t alg,
  * \param extAad          External additional authenticated data (NULL if none).
  * \param extAadLen       External AAD length.
  * \param scratch         Working buffer for Enc_structure reconstruction.
+ *                        Must not overlap in, detachedCt, hdr, extAad,
+ *                        plaintext or plaintextLen; an overlap returns
+ *                        WOLFCOSE_E_INVALID_ARG.
  * \param scratchSz       Scratch buffer size.
  * \param hdr             Output: parsed COSE headers.
  * \param plaintext       Output buffer for decrypted payload.
@@ -1439,6 +1448,9 @@ WOLFCOSE_API int wc_CoseEncrypt0_Decrypt(const WOLFCOSE_KEY* key,
  * \param extAad          External additional authenticated data (NULL if none).
  * \param extAadLen       External additional authenticated data length.
  * \param scratch         Working buffer for Enc_structure.
+ *                        Must not overlap kid, payload, detachedPayload,
+ *                        extAad, out, outLen or detachedLen; an overlap returns
+ *                        WOLFCOSE_E_INVALID_ARG.
  * \param scratchSz       Working buffer size.
  * \param out             Output COSE_Encrypt0 buffer.
  * \param outSz           Output buffer size.
@@ -1521,6 +1533,9 @@ WOLFCOSE_API int wc_CoseHpkeEncrypt0_Decrypt(
  * \param extAad          External additional authenticated data (NULL if none).
  * \param extAadLen       External AAD length.
  * \param scratch         Working buffer for MAC_structure.
+ *                        Must not overlap kid, payload, the detached payload,
+ *                        extAad, out or outLen; an overlap returns
+ *                        WOLFCOSE_E_INVALID_ARG.
  * \param scratchSz       Scratch buffer size.
  * \param out             Output buffer.
  * \param outSz           Output buffer size.
@@ -1595,6 +1610,9 @@ WOLFCOSE_API int wc_CoseMac0_Verify(const WOLFCOSE_KEY* key,
  * \param extAad          External additional authenticated data (NULL if none).
  * \param extAadLen       External AAD length.
  * \param scratch         Working buffer for Sig_structure.
+ *                        Must not overlap a signer kid, payload, the detached
+ *                        payload, extAad, out or outLen; an overlap returns
+ *                        WOLFCOSE_E_INVALID_ARG.
  * \param scratchSz       Scratch buffer size.
  * \param out             Output buffer.
  * \param outSz           Output buffer size.
@@ -1684,6 +1702,9 @@ WOLFCOSE_API int wc_CoseSign_Verify(const WOLFCOSE_KEY* verifyKey,
  * \param extAad           External additional authenticated data (NULL if none).
  * \param extAadLen        External AAD length.
  * \param scratch          Working buffer for Enc_structure.
+ *                         Must not overlap iv, a recipient kid, payload, the
+ *                         detached payload, extAad, out or outLen; an overlap
+ *                         returns WOLFCOSE_E_INVALID_ARG.
  * \param scratchSz        Scratch buffer size.
  * \param out              Output buffer.
  * \param outSz            Output buffer size.
@@ -1726,6 +1747,9 @@ WOLFCOSE_API int wc_CoseEncrypt_Encrypt(const WOLFCOSE_RECIPIENT* recipients,
  * \param extAad           External additional authenticated data (NULL if none).
  * \param extAadLen        External AAD length.
  * \param scratch          Working buffer for Enc_structure reconstruction.
+ *                         Must not overlap in, detachedCt, hdr, extAad,
+ *                         plaintext or plaintextLen; an overlap returns
+ *                         WOLFCOSE_E_INVALID_ARG.
  * \param scratchSz        Scratch buffer size.
  * \param hdr              Output: parsed COSE headers.
  * \param plaintext        Output buffer for decrypted payload.
@@ -1767,6 +1791,9 @@ WOLFCOSE_API int wc_CoseEncrypt_Decrypt(const WOLFCOSE_RECIPIENT* recipient,
  * \param extAad           External additional authenticated data (NULL if none).
  * \param extAadLen        External AAD length.
  * \param scratch          Working buffer for MAC_structure.
+ *                         Must not overlap a recipient kid, payload, the
+ *                         detached payload, extAad, out or outLen; an overlap
+ *                         returns WOLFCOSE_E_INVALID_ARG.
  * \param scratchSz        Scratch buffer size.
  * \param out              Output buffer.
  * \param outSz            Output buffer size.

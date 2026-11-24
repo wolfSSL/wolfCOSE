@@ -172,6 +172,7 @@ int wc_CoseSign_Sign(const WOLFCOSE_SIGNATURE* signers, size_t signerCount,
     WC_RNG* rng)
 {
     int ret = WOLFCOSE_SUCCESS;
+    int scratchUsed = 0;
     /* Body-protected header is always empty for multi-signer (RFC 9052
      * Section 4.1). Passing NULL with length 0 to the encoder is safe and
      * keeps the encoder's NULL-with-positive-length guard happy. */
@@ -239,6 +240,32 @@ int wc_CoseSign_Sign(const WOLFCOSE_SIGNATURE* signers, size_t signerCount,
         ret = WOLFCOSE_E_INVALID_ARG;
     }
 #endif
+    if ((ret == WOLFCOSE_SUCCESS) &&
+        (wolfCose_ScratchOverlaps(scratch, scratchSz, payload, payloadLen,
+            detachedPayload, detachedLen, extAad, extAadLen, out, outSz) != 0)) {
+        ret = WOLFCOSE_E_INVALID_ARG;
+    }
+    for (i = 0u; (ret == WOLFCOSE_SUCCESS) && (i < signerCount); i++) {
+#ifdef WOLFCOSE_CHECK_WORD32_LEN
+        if (wolfCose_LenFitsWord32(signers[i].kidLen) == 0) {
+            ret = WOLFCOSE_E_INVALID_ARG;
+        }
+#endif
+        if ((ret == WOLFCOSE_SUCCESS) &&
+            (wolfCose_ScratchOverlaps(scratch, scratchSz, signers[i].kid,
+                signers[i].kidLen, NULL, 0u, NULL, 0u, NULL, 0u) != 0)) {
+            ret = WOLFCOSE_E_INVALID_ARG;
+        }
+    }
+    if ((ret == WOLFCOSE_SUCCESS) &&
+        (wolfCose_ScratchOverlaps(scratch, scratchSz,
+            (const uint8_t*)outLen, sizeof(*outLen),
+            NULL, 0u, NULL, 0u, NULL, 0u) != 0)) {
+        ret = WOLFCOSE_E_INVALID_ARG;
+    }
+    if (ret == WOLFCOSE_SUCCESS) {
+        scratchUsed = 1;
+    }
 
     /* Reject ambiguous inline+detached input. */
     if ((ret == WOLFCOSE_SUCCESS) &&
@@ -815,7 +842,7 @@ int wc_CoseSign_Sign(const WOLFCOSE_SIGNATURE* signers, size_t signerCount,
     /* Cleanup: always executed */
     (void)wolfCose_ForceZero(hashBuf, sizeof(hashBuf));
     (void)wolfCose_ForceZero(sigBuf, sizeof(sigBuf));
-    if (scratch != NULL) {
+    if ((scratch != NULL) && (scratchUsed != 0)) {
         (void)wolfCose_ForceZero(scratch, scratchSz);
     }
     if (ret != WOLFCOSE_SUCCESS) {

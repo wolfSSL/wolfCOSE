@@ -90,6 +90,7 @@ int wc_CoseMac_Create(const WOLFCOSE_RECIPIENT* recipients,
     uint8_t* out, size_t outSz, size_t* outLen)
 {
     int ret = WOLFCOSE_SUCCESS;
+    int scratchUsed = 0;
     WOLFCOSE_CBOR_CTX ctx;
     uint8_t protectedBuf[WOLFCOSE_PROTECTED_HDR_MAX];
     size_t protectedLen = 0;
@@ -120,6 +121,32 @@ int wc_CoseMac_Create(const WOLFCOSE_RECIPIENT* recipients,
         ret = WOLFCOSE_E_INVALID_ARG;
     }
 #endif
+    if ((ret == WOLFCOSE_SUCCESS) &&
+        (wolfCose_ScratchOverlaps(scratch, scratchSz, payload, payloadLen,
+            detachedPayload, detachedLen, extAad, extAadLen, out, outSz) != 0)) {
+        ret = WOLFCOSE_E_INVALID_ARG;
+    }
+    for (i = 0u; (ret == WOLFCOSE_SUCCESS) && (i < recipientCount); i++) {
+#ifdef WOLFCOSE_CHECK_WORD32_LEN
+        if (wolfCose_LenFitsWord32(recipients[i].kidLen) == 0) {
+            ret = WOLFCOSE_E_INVALID_ARG;
+        }
+#endif
+        if ((ret == WOLFCOSE_SUCCESS) &&
+            (wolfCose_ScratchOverlaps(scratch, scratchSz, recipients[i].kid,
+                recipients[i].kidLen, NULL, 0u, NULL, 0u, NULL, 0u) != 0)) {
+            ret = WOLFCOSE_E_INVALID_ARG;
+        }
+    }
+    if ((ret == WOLFCOSE_SUCCESS) &&
+        (wolfCose_ScratchOverlaps(scratch, scratchSz,
+            (const uint8_t*)outLen, sizeof(*outLen),
+            NULL, 0u, NULL, 0u, NULL, 0u) != 0)) {
+        ret = WOLFCOSE_E_INVALID_ARG;
+    }
+    if (ret == WOLFCOSE_SUCCESS) {
+        scratchUsed = 1;
+    }
 
     /* Reject inconsistent (kid, kidLen) per recipient. */
     if (ret == WOLFCOSE_SUCCESS) {
@@ -359,7 +386,7 @@ int wc_CoseMac_Create(const WOLFCOSE_RECIPIENT* recipients,
     (void)wolfCose_ForceZero(&hmac, sizeof(hmac));
 #endif
     (void)wolfCose_ForceZero(macTag, sizeof(macTag));
-    if (scratch != NULL) {
+    if ((scratch != NULL) && (scratchUsed != 0)) {
         (void)wolfCose_ForceZero(scratch, scratchSz);
     }
     if ((ret != WOLFCOSE_SUCCESS) && (out != NULL)) {

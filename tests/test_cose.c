@@ -9600,6 +9600,342 @@ static void test_cose_verify_scratch_alias(void)
     wc_CoseKey_Free(&macKey);
 }
 
+/* Create and decrypt calls reject a scratch buffer that shares bytes with an
+ * input or output, and a rejected decrypt leaves the message intact. */
+static void test_cose_create_scratch_alias(void)
+{
+    static const uint8_t macBytes[32] = { 0x4Du };
+    static const uint8_t aesBytes[16] = { 0x41u };
+    static const uint8_t payload[] = { 0x70u, 0x71u, 0x72u };
+    static const uint8_t iv[12] = { 0x01u };
+    static uint8_t region[1024];
+    static uint8_t scratch[512];
+    static uint8_t out[512];
+    static uint8_t saved[512];
+    static union {
+        WOLFCOSE_HDR h;
+        uint8_t b[1024];
+    } hdrRegion;
+    static union {
+        size_t n;
+        uint8_t b[1024];
+    } lenRegion;
+    static const uint8_t kidBytes[] = { 0x6Bu, 0x31u };
+    uint8_t plain[64];
+    WOLFCOSE_KEY macKey;
+    WOLFCOSE_KEY aesKey;
+    WOLFCOSE_RECIPIENT rcpt;
+    WOLFCOSE_HDR hdr;
+    size_t outLen = 0u;
+    size_t plainLen = 0u;
+    int ret;
+#if defined(WOLFCOSE_HAVE_ES256) && \
+    (defined(WOLFCOSE_SIGN1_SIGN) || defined(WOLFCOSE_SIGN_SIGN))
+    WOLFCOSE_KEY eccCose;
+#if defined(WOLFCOSE_SIGN_SIGN)
+    WOLFCOSE_SIGNATURE signer;
+#endif
+    ecc_key ecc;
+    WC_RNG rng;
+    int eccInit = 0;
+#endif
+
+    TEST_LOG("  [Create and decrypt scratch alias]\n");
+    (void)wc_CoseKey_Init(&macKey);
+    (void)wc_CoseKey_Init(&aesKey);
+    ret = wc_CoseKey_SetSymmetric(&macKey, macBytes, sizeof(macBytes));
+    if (ret == 0) {
+        ret = wc_CoseKey_SetSymmetric(&aesKey, aesBytes, sizeof(aesBytes));
+    }
+    TEST_ASSERT(ret == 0, "create scratch alias keys");
+    rcpt.algId = WOLFCOSE_ALG_DIRECT;
+    rcpt.kid = NULL;
+    rcpt.kidLen = 0u;
+
+#if defined(WOLFCOSE_HAVE_HMAC256) && defined(WOLFCOSE_MAC0_CREATE)
+    ret = wc_CoseMac0_Create(&macKey, WOLFCOSE_ALG_HMAC_256_256, NULL, 0,
+        payload, sizeof(payload), NULL, 0, NULL, 0,
+        region, sizeof(region), region, sizeof(region), &outLen);
+    TEST_ASSERT(ret == WOLFCOSE_E_INVALID_ARG,
+                "mac0 create rejects scratch equal to the output");
+    (void)XMEMCPY(&region[10], payload, sizeof(payload));
+    ret = wc_CoseMac0_Create(&macKey, WOLFCOSE_ALG_HMAC_256_256, NULL, 0,
+        &region[10], sizeof(payload), NULL, 0, NULL, 0,
+        region, sizeof(region), out, sizeof(out), &outLen);
+    TEST_ASSERT(ret == WOLFCOSE_E_INVALID_ARG,
+                "mac0 create rejects a payload inside scratch");
+    (void)XMEMCPY(&region[300], kidBytes, sizeof(kidBytes));
+    ret = wc_CoseMac0_Create(&macKey, WOLFCOSE_ALG_HMAC_256_256,
+        &region[300], sizeof(kidBytes), payload, sizeof(payload), NULL, 0,
+        NULL, 0, region, sizeof(region), out, sizeof(out), &outLen);
+    TEST_ASSERT((ret == WOLFCOSE_E_INVALID_ARG) &&
+                (XMEMCMP(&region[300], kidBytes, sizeof(kidBytes)) == 0),
+                "mac0 create rejects a kid inside scratch");
+    ret = wc_CoseMac0_Create(&macKey, WOLFCOSE_ALG_HMAC_256_256, NULL, 0,
+        payload, sizeof(payload), NULL, 0, NULL, 0,
+        lenRegion.b, sizeof(lenRegion.b), out, sizeof(out), &lenRegion.n);
+    TEST_ASSERT(ret == WOLFCOSE_E_INVALID_ARG,
+                "mac0 create rejects an output length inside scratch");
+#endif
+#if defined(WOLFCOSE_HAVE_HMAC256) && defined(WOLFCOSE_MAC_CREATE)
+    rcpt.key = &macKey;
+    ret = wc_CoseMac_Create(&rcpt, 1, WOLFCOSE_ALG_HMAC_256_256,
+        payload, sizeof(payload), NULL, 0, NULL, 0,
+        region, sizeof(region), region, sizeof(region), &outLen);
+    TEST_ASSERT(ret == WOLFCOSE_E_INVALID_ARG,
+                "mac create rejects scratch equal to the output");
+    (void)XMEMCPY(&region[300], kidBytes, sizeof(kidBytes));
+    rcpt.kid = &region[300];
+    rcpt.kidLen = sizeof(kidBytes);
+    ret = wc_CoseMac_Create(&rcpt, 1, WOLFCOSE_ALG_HMAC_256_256,
+        payload, sizeof(payload), NULL, 0, NULL, 0,
+        region, sizeof(region), out, sizeof(out), &outLen);
+    rcpt.kid = NULL;
+    rcpt.kidLen = 0u;
+    TEST_ASSERT((ret == WOLFCOSE_E_INVALID_ARG) &&
+                (XMEMCMP(&region[300], kidBytes, sizeof(kidBytes)) == 0),
+                "mac create rejects a kid inside scratch");
+    ret = wc_CoseMac_Create(&rcpt, 1, WOLFCOSE_ALG_HMAC_256_256,
+        payload, sizeof(payload), NULL, 0, NULL, 0,
+        lenRegion.b, sizeof(lenRegion.b), out, sizeof(out), &lenRegion.n);
+    TEST_ASSERT(ret == WOLFCOSE_E_INVALID_ARG,
+                "mac create rejects an output length inside scratch");
+#endif
+#if defined(WOLFCOSE_HAVE_AESGCM) && defined(WOLFCOSE_ENCRYPT0_ENCRYPT)
+    ret = wc_CoseEncrypt0_Encrypt(&aesKey, WOLFCOSE_ALG_A128GCM, iv,
+        sizeof(iv), payload, sizeof(payload), NULL, 0, NULL, NULL, 0,
+        region, sizeof(region), region, sizeof(region), &outLen);
+    TEST_ASSERT(ret == WOLFCOSE_E_INVALID_ARG,
+                "encrypt0 rejects scratch equal to the output");
+    (void)XMEMCPY(&region[200], iv, sizeof(iv));
+    ret = wc_CoseEncrypt0_Encrypt(&aesKey, WOLFCOSE_ALG_A128GCM, &region[200],
+        sizeof(iv), payload, sizeof(payload), NULL, 0, NULL, NULL, 0,
+        region, sizeof(region), out, sizeof(out), &outLen);
+    TEST_ASSERT((ret == WOLFCOSE_E_INVALID_ARG) &&
+                (XMEMCMP(&region[200], iv, sizeof(iv)) == 0),
+                "encrypt0 rejects an iv inside scratch");
+    aesKey.alg = WOLFCOSE_ALG_A256GCM;
+    ret = wc_CoseEncrypt0_Encrypt(&aesKey, WOLFCOSE_ALG_A128GCM, &region[200],
+        sizeof(iv), payload, sizeof(payload), NULL, 0, NULL, NULL, 0,
+        region, sizeof(region), out, sizeof(out), &outLen);
+    aesKey.alg = WOLFCOSE_ALG_UNSET;
+    TEST_ASSERT((ret != WOLFCOSE_SUCCESS) &&
+                (XMEMCMP(&region[200], iv, sizeof(iv)) == 0),
+                "encrypt0 keeps an iv inside scratch on an earlier error");
+    ret = wc_CoseEncrypt0_Encrypt(&aesKey, WOLFCOSE_ALG_A128GCM, iv,
+        (size_t)0xFFFFFFFFu + 1u, payload, sizeof(payload), NULL, 0, NULL,
+        NULL, 0, scratch, sizeof(scratch), out, sizeof(out), &outLen);
+    TEST_ASSERT(ret == WOLFCOSE_E_INVALID_ARG,
+                "encrypt0 rejects an oversized iv length");
+    ret = wc_CoseEncrypt0_Encrypt(&aesKey, WOLFCOSE_ALG_A128GCM, iv,
+        sizeof(iv), payload, sizeof(payload), NULL, 0, NULL, NULL, 0,
+        lenRegion.b, sizeof(lenRegion.b), out, sizeof(out), &lenRegion.n);
+    TEST_ASSERT(ret == WOLFCOSE_E_INVALID_ARG,
+                "encrypt0 rejects an output length inside scratch");
+    ret = wc_CoseEncrypt0_Encrypt(&aesKey, WOLFCOSE_ALG_A128GCM, iv,
+        sizeof(iv), payload, sizeof(payload), plain, sizeof(plain),
+        &lenRegion.n, NULL, 0, lenRegion.b, sizeof(lenRegion.b), out,
+        sizeof(out), &outLen);
+    TEST_ASSERT(ret == WOLFCOSE_E_INVALID_ARG,
+                "encrypt0 rejects a detached length inside scratch");
+    ret = wc_CoseEncrypt0_Encrypt(&aesKey, WOLFCOSE_ALG_A128GCM, iv,
+        sizeof(iv), payload, sizeof(payload), NULL, 0, NULL, NULL, 0,
+        scratch, sizeof(scratch), out, sizeof(out), &outLen);
+    TEST_ASSERT(ret == 0, "encrypt0 scratch alias baseline");
+#if defined(WOLFCOSE_ENCRYPT0_DECRYPT)
+    if (ret == 0) {
+        (void)XMEMCPY(region, out, outLen);
+        (void)XMEMCPY(saved, out, outLen);
+        ret = wc_CoseEncrypt0_Decrypt(&aesKey, region, outLen, NULL, 0,
+            NULL, 0, region, sizeof(region), &hdr, plain, sizeof(plain),
+            &plainLen);
+        TEST_ASSERT((ret == WOLFCOSE_E_INVALID_ARG) &&
+                    (XMEMCMP(region, saved, outLen) == 0),
+                    "encrypt0 decrypt rejects scratch over the message");
+        ret = wc_CoseEncrypt0_Decrypt(&aesKey, out, outLen, NULL, 0,
+            NULL, 0, region, sizeof(region), &hdr, &region[100],
+            sizeof(plain), &plainLen);
+        TEST_ASSERT(ret == WOLFCOSE_E_INVALID_ARG,
+                    "encrypt0 decrypt rejects scratch over the plaintext");
+        ret = wc_CoseEncrypt0_Decrypt(&aesKey, out, outLen, NULL, 0,
+            NULL, 0, hdrRegion.b, sizeof(hdrRegion.b), &hdrRegion.h, plain,
+            sizeof(plain), &plainLen);
+        TEST_ASSERT(ret == WOLFCOSE_E_INVALID_ARG,
+                    "encrypt0 decrypt rejects a header inside scratch");
+        ret = wc_CoseEncrypt0_Decrypt(&aesKey, out, outLen, NULL, 0,
+            NULL, 0, lenRegion.b, sizeof(lenRegion.b), &hdr, plain,
+            sizeof(plain), &lenRegion.n);
+        TEST_ASSERT(ret == WOLFCOSE_E_INVALID_ARG,
+                    "encrypt0 decrypt rejects a plaintext length in scratch");
+        ret = wc_CoseEncrypt0_Decrypt(&aesKey, region, outLen, NULL, 0,
+            NULL, 0, scratch, sizeof(scratch), &hdr, plain, sizeof(plain),
+            &plainLen);
+        TEST_ASSERT(ret == 0, "encrypt0 message survives a rejected alias");
+    }
+#endif
+#endif
+#if defined(WOLFCOSE_HAVE_AESGCM) && defined(WOLFCOSE_ENCRYPT_ENCRYPT)
+    rcpt.key = &aesKey;
+    ret = wc_CoseEncrypt_Encrypt(&rcpt, 1, WOLFCOSE_ALG_A128GCM, iv,
+        sizeof(iv), payload, sizeof(payload), NULL, 0, NULL, 0,
+        region, sizeof(region), region, sizeof(region), &outLen, NULL);
+    TEST_ASSERT(ret == WOLFCOSE_E_INVALID_ARG,
+                "encrypt rejects scratch equal to the output");
+    (void)XMEMCPY(&region[200], iv, sizeof(iv));
+    ret = wc_CoseEncrypt_Encrypt(&rcpt, 1, WOLFCOSE_ALG_A128GCM, &region[200],
+        sizeof(iv), payload, sizeof(payload), NULL, 0, NULL, 0,
+        region, sizeof(region), out, sizeof(out), &outLen, NULL);
+    TEST_ASSERT((ret == WOLFCOSE_E_INVALID_ARG) &&
+                (XMEMCMP(&region[200], iv, sizeof(iv)) == 0),
+                "encrypt rejects an iv inside scratch");
+    aesKey.alg = WOLFCOSE_ALG_A256GCM;
+    ret = wc_CoseEncrypt_Encrypt(&rcpt, 1, WOLFCOSE_ALG_A128GCM, &region[200],
+        sizeof(iv), payload, sizeof(payload), NULL, 0, NULL, 0,
+        region, sizeof(region), out, sizeof(out), &outLen, NULL);
+    /* cppcheck-suppress redundantAssignment */
+    aesKey.alg = WOLFCOSE_ALG_UNSET;
+    TEST_ASSERT((ret != WOLFCOSE_SUCCESS) &&
+                (XMEMCMP(&region[200], iv, sizeof(iv)) == 0),
+                "encrypt keeps an iv inside scratch on an earlier error");
+    (void)XMEMCPY(&region[300], kidBytes, sizeof(kidBytes));
+    rcpt.kid = &region[300];
+    rcpt.kidLen = sizeof(kidBytes);
+    ret = wc_CoseEncrypt_Encrypt(&rcpt, 1, WOLFCOSE_ALG_A128GCM, iv,
+        sizeof(iv), payload, sizeof(payload), NULL, 0, NULL, 0,
+        region, sizeof(region), out, sizeof(out), &outLen, NULL);
+    rcpt.kid = NULL;
+    rcpt.kidLen = 0u;
+    TEST_ASSERT((ret == WOLFCOSE_E_INVALID_ARG) &&
+                (XMEMCMP(&region[300], kidBytes, sizeof(kidBytes)) == 0),
+                "encrypt rejects a kid inside scratch");
+    ret = wc_CoseEncrypt_Encrypt(&rcpt, 1, WOLFCOSE_ALG_A128GCM, iv,
+        (size_t)0xFFFFFFFFu + 1u, payload, sizeof(payload), NULL, 0, NULL, 0,
+        scratch, sizeof(scratch), out, sizeof(out), &outLen, NULL);
+    TEST_ASSERT(ret == WOLFCOSE_E_INVALID_ARG,
+                "encrypt rejects an oversized iv length");
+    ret = wc_CoseEncrypt_Encrypt(&rcpt, 1, WOLFCOSE_ALG_A128GCM, iv,
+        sizeof(iv), payload, sizeof(payload), NULL, 0, NULL, 0,
+        lenRegion.b, sizeof(lenRegion.b), out, sizeof(out), &lenRegion.n,
+        NULL);
+    TEST_ASSERT(ret == WOLFCOSE_E_INVALID_ARG,
+                "encrypt rejects an output length inside scratch");
+    ret = wc_CoseEncrypt_Encrypt(&rcpt, 1, WOLFCOSE_ALG_A128GCM, iv,
+        sizeof(iv), payload, sizeof(payload), NULL, 0, NULL, 0,
+        scratch, sizeof(scratch), out, sizeof(out), &outLen, NULL);
+    TEST_ASSERT(ret == 0, "encrypt scratch alias baseline");
+#if defined(WOLFCOSE_ENCRYPT_DECRYPT)
+    if (ret == 0) {
+        (void)XMEMCPY(region, out, outLen);
+        ret = wc_CoseEncrypt_Decrypt(&rcpt, 0, region, outLen, NULL, 0,
+            NULL, 0, region, sizeof(region), &hdr, plain, sizeof(plain),
+            &plainLen);
+        TEST_ASSERT((ret == WOLFCOSE_E_INVALID_ARG) &&
+                    (XMEMCMP(region, out, outLen) == 0),
+                    "encrypt decrypt rejects scratch over the message");
+        ret = wc_CoseEncrypt_Decrypt(&rcpt, 0, out, outLen, NULL, 0,
+            NULL, 0, hdrRegion.b, sizeof(hdrRegion.b), &hdrRegion.h, plain,
+            sizeof(plain), &plainLen);
+        TEST_ASSERT(ret == WOLFCOSE_E_INVALID_ARG,
+                    "encrypt decrypt rejects a header inside scratch");
+        ret = wc_CoseEncrypt_Decrypt(&rcpt, 0, out, outLen, NULL, 0,
+            NULL, 0, lenRegion.b, sizeof(lenRegion.b), &hdr, plain,
+            sizeof(plain), &lenRegion.n);
+        TEST_ASSERT(ret == WOLFCOSE_E_INVALID_ARG,
+                    "encrypt decrypt rejects a plaintext length in scratch");
+    }
+#endif
+#endif
+#if defined(WOLFCOSE_HAVE_ES256) && \
+    (defined(WOLFCOSE_SIGN1_SIGN) || defined(WOLFCOSE_SIGN_SIGN))
+    ret = wc_InitRng(&rng);
+    TEST_ASSERT(ret == 0, "create scratch alias rng");
+    if (ret == 0) {
+        ret = wc_ecc_init(&ecc);
+        if (ret == 0) {
+            eccInit = 1;
+            ret = wc_ecc_make_key(&rng, 32, &ecc);
+        }
+        if (ret == 0) {
+            (void)wc_CoseKey_Init(&eccCose);
+            ret = wc_CoseKey_SetEcc(&eccCose, WOLFCOSE_CRV_P256, &ecc);
+        }
+        if (ret == 0) {
+#if defined(WOLFCOSE_SIGN1_SIGN)
+            ret = wc_CoseSign1_Sign(&eccCose, WOLFCOSE_ALG_ESP256, NULL, 0,
+                payload, sizeof(payload), NULL, 0, NULL, 0,
+                region, sizeof(region), region, sizeof(region), &outLen,
+                &rng);
+            TEST_ASSERT(ret == WOLFCOSE_E_INVALID_ARG,
+                        "sign1 rejects scratch equal to the output");
+            (void)XMEMCPY(&region[300], kidBytes, sizeof(kidBytes));
+            ret = wc_CoseSign1_Sign(&eccCose, WOLFCOSE_ALG_ESP256,
+                &region[300], sizeof(kidBytes), payload, sizeof(payload),
+                NULL, 0, NULL, 0, region, sizeof(region), out, sizeof(out),
+                &outLen, &rng);
+            TEST_ASSERT((ret == WOLFCOSE_E_INVALID_ARG) &&
+                        (XMEMCMP(&region[300], kidBytes,
+                                 sizeof(kidBytes)) == 0),
+                        "sign1 rejects a kid inside scratch");
+            ret = wc_CoseSign1_Sign(&eccCose, WOLFCOSE_ALG_ESP256, NULL, 0,
+                payload, sizeof(payload), NULL, 0, NULL, 0,
+                lenRegion.b, sizeof(lenRegion.b), out, sizeof(out),
+                &lenRegion.n, &rng);
+            TEST_ASSERT(ret == WOLFCOSE_E_INVALID_ARG,
+                        "sign1 rejects an output length inside scratch");
+#endif
+#if defined(WOLFCOSE_SIGN_SIGN)
+            signer.algId = WOLFCOSE_ALG_ESP256;
+            signer.key = &eccCose;
+            signer.kid = NULL;
+            signer.kidLen = 0u;
+            ret = wc_CoseSign_Sign(&signer, 1, payload, sizeof(payload),
+                NULL, 0, NULL, 0, region, sizeof(region), region,
+                sizeof(region), &outLen, &rng);
+            TEST_ASSERT(ret == WOLFCOSE_E_INVALID_ARG,
+                        "sign rejects scratch equal to the output");
+            (void)XMEMCPY(&region[300], kidBytes, sizeof(kidBytes));
+            signer.kid = &region[300];
+            signer.kidLen = sizeof(kidBytes);
+            ret = wc_CoseSign_Sign(&signer, 1, payload, sizeof(payload),
+                NULL, 0, NULL, 0, region, sizeof(region), out,
+                sizeof(out), &outLen, &rng);
+            signer.kid = NULL;
+            signer.kidLen = 0u;
+            TEST_ASSERT((ret == WOLFCOSE_E_INVALID_ARG) &&
+                        (XMEMCMP(&region[300], kidBytes,
+                                 sizeof(kidBytes)) == 0),
+                        "sign rejects a kid inside scratch");
+            ret = wc_CoseSign_Sign(&signer, 1, payload, sizeof(payload),
+                NULL, 0, NULL, 0, lenRegion.b, sizeof(lenRegion.b), out,
+                sizeof(out), &lenRegion.n, &rng);
+            TEST_ASSERT(ret == WOLFCOSE_E_INVALID_ARG,
+                        "sign rejects an output length inside scratch");
+#endif
+            wc_CoseKey_Free(&eccCose);
+        }
+        if (eccInit != 0) {
+            (void)wc_ecc_free(&ecc);
+        }
+        (void)wc_FreeRng(&rng);
+    }
+#endif
+    (void)iv;
+    (void)payload;
+    (void)scratch;
+    (void)out;
+    (void)saved;
+    (void)hdrRegion;
+    (void)lenRegion;
+    (void)kidBytes;
+    (void)plain;
+    (void)hdr;
+    (void)rcpt;
+    (void)outLen;
+    (void)plainLen;
+    wc_CoseKey_Free(&aesKey);
+    wc_CoseKey_Free(&macKey);
+}
+
 #if defined(WOLFCOSE_HAVE_ES256) || defined(WOLFCOSE_HAVE_EDDSA) || \
     defined(WOLFCOSE_HAVE_ED448) || defined(WOLFCOSE_HAVE_MLDSA) || \
     (defined(WOLFCOSE_HAVE_RSAPSS) && defined(WOLFSSL_KEY_GEN))
@@ -12533,6 +12869,84 @@ static int test_cose_hpke_ciphertext_len(const uint8_t* encoded,
         ret = wc_CBOR_DecodeBstr(&ctx, &ciphertext, ciphertextLen);
     }
     return ret;
+}
+#endif
+
+#if defined(WOLFCOSE_HPKE_0_ENCRYPT)
+/* HPKE-0 encryption rejects a scratch buffer that shares bytes with its
+ * output or payload. */
+static void test_cose_hpke_encrypt0_scratch_alias(void)
+{
+    static const uint8_t kid[] = { 0x6Bu, 0x31u };
+    static const uint8_t payload[] = { 0x70u, 0x71u, 0x72u };
+    static uint8_t scratch[256];
+    static uint8_t out[512];
+    static union {
+        size_t n;
+        uint8_t b[256];
+    } lenRegion;
+    WOLFCOSE_KEY recipientKey;
+    ecc_key recipientEcc;
+    WC_RNG rng;
+    size_t aliasOutLen = 1u;
+    int rngInit = 0;
+    int eccInit = 0;
+    int ret;
+
+    TEST_LOG("  [HPKE-0 encrypt scratch alias]\n");
+    (void)wc_CoseKey_Init(&recipientKey);
+    ret = wc_InitRng(&rng);
+    if (ret == 0) {
+        rngInit = 1;
+        ret = wc_ecc_init(&recipientEcc);
+    }
+    if (ret == 0) {
+        eccInit = 1;
+        ret = wc_ecc_make_key(&rng, 32, &recipientEcc);
+    }
+    if (ret == 0) {
+        ret = wc_CoseKey_SetEcc(&recipientKey, WOLFCOSE_CRV_P256,
+            &recipientEcc);
+    }
+    TEST_ASSERT(ret == 0, "hpke encrypt0 alias key setup");
+    if (ret == 0) {
+        recipientKey.alg = WOLFCOSE_ALG_HPKE_0;
+        recipientKey.hasPrivate = 0u;
+        ret = wc_CoseHpkeEncrypt0_Encrypt(&recipientKey, kid, sizeof(kid),
+            payload, sizeof(payload), NULL, 0u, NULL, NULL, 0u,
+            scratch, sizeof(scratch), scratch, sizeof(scratch),
+            &aliasOutLen, &rng);
+        TEST_ASSERT((ret == WOLFCOSE_E_INVALID_ARG) && (aliasOutLen == 0u),
+                    "hpke encrypt0 rejects scratch equal to the output");
+        aliasOutLen = 1u;
+        (void)XMEMCPY(&scratch[10], payload, sizeof(payload));
+        ret = wc_CoseHpkeEncrypt0_Encrypt(&recipientKey, kid, sizeof(kid),
+            &scratch[10], sizeof(payload), NULL, 0u, NULL, NULL, 0u,
+            scratch, sizeof(scratch), out, sizeof(out), &aliasOutLen, &rng);
+        TEST_ASSERT((ret == WOLFCOSE_E_INVALID_ARG) && (aliasOutLen == 0u),
+                    "hpke encrypt0 rejects a payload inside scratch");
+        aliasOutLen = 1u;
+        (void)XMEMCPY(&scratch[40], kid, sizeof(kid));
+        ret = wc_CoseHpkeEncrypt0_Encrypt(&recipientKey, &scratch[40],
+            sizeof(kid), payload, sizeof(payload), NULL, 0u, NULL, NULL, 0u,
+            scratch, sizeof(scratch), out, sizeof(out), &aliasOutLen, &rng);
+        TEST_ASSERT((ret == WOLFCOSE_E_INVALID_ARG) && (aliasOutLen == 0u) &&
+                    (XMEMCMP(&scratch[40], kid, sizeof(kid)) == 0),
+                    "hpke encrypt0 rejects a kid inside scratch");
+        ret = wc_CoseHpkeEncrypt0_Encrypt(&recipientKey, kid, sizeof(kid),
+            payload, sizeof(payload), NULL, 0u, NULL, NULL, 0u,
+            lenRegion.b, sizeof(lenRegion.b), out, sizeof(out),
+            &lenRegion.n, &rng);
+        TEST_ASSERT(ret == WOLFCOSE_E_INVALID_ARG,
+                    "hpke encrypt0 rejects an output length in scratch");
+    }
+    wc_CoseKey_Free(&recipientKey);
+    if (eccInit != 0) {
+        (void)wc_ecc_free(&recipientEcc);
+    }
+    if (rngInit != 0) {
+        (void)wc_FreeRng(&rng);
+    }
 }
 #endif
 
@@ -32373,6 +32787,7 @@ int test_cose(void)
     test_cose_key_encode_size_exact();
     test_cose_symmetric_attachment();
     test_cose_verify_scratch_alias();
+    test_cose_create_scratch_alias();
 #if defined(WOLFCOSE_TEST_ZEROIZE_HOOK) && defined(WOLFCOSE_KEY_WRAP) && \
     defined(WOLFCOSE_HAVE_AESGCM) && defined(WOLFCOSE_ENCRYPT_ENCRYPT) && \
     defined(WOLFCOSE_ENCRYPT_DECRYPT)
@@ -32486,6 +32901,9 @@ int test_cose(void)
 #if defined(WOLFCOSE_HPKE_0_DECRYPT)
     test_cose_hpke_encrypt0_draft_vector();
 #endif
+#endif
+#if defined(WOLFCOSE_HPKE_0_ENCRYPT)
+    test_cose_hpke_encrypt0_scratch_alias();
 #endif
 
     /* ChaCha20-Poly1305 encryption tests */
