@@ -720,6 +720,9 @@ static int wolfCose_CBOR_DecodeContainerStart_ex(WOLFCOSE_CBOR_CTX* ctx,
     else {
         ret = wolfCose_CBOR_DecodeHead_ex(ctx, &item, decodeFlags);
         if (ret == WOLFCOSE_SUCCESS) {
+            size_t remaining = ctx->bufSz - ctx->idx;
+            size_t pairRoom = remaining / 2u;
+
             if (item.majorType != majorType) {
                 ret = WOLFCOSE_E_CBOR_TYPE;
             }
@@ -727,10 +730,9 @@ static int wolfCose_CBOR_DecodeContainerStart_ex(WOLFCOSE_CBOR_CTX* ctx,
              * least two bytes per pair. These checks also reject counts that
              * would not fit in size_t. */
             else if (((majorType == WOLFCOSE_CBOR_ARRAY) &&
-                      (item.val > (uint64_t)(ctx->bufSz - ctx->idx))) ||
+                      (item.val > (uint64_t)remaining)) ||
                      ((majorType == WOLFCOSE_CBOR_MAP) &&
-                      (item.val >
-                       (uint64_t)((ctx->bufSz - ctx->idx) / 2u)))) {
+                      (item.val > (uint64_t)pairRoom))) {
                 ret = WOLFCOSE_E_CBOR_MALFORMED;
             }
             else {
