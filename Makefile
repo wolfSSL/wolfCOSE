@@ -166,7 +166,7 @@ SCEN_IOTFLEET    = examples/scenarios/iot_fleet_config
 SCEN_SENSOR      = examples/scenarios/sensor_attestation
 SCEN_BROADCAST   = examples/scenarios/group_broadcast_mac
 
-.PHONY: all shared test pkg-config-test ecdsa-policy-test rsapss-policy-test countersign-config-test keywrap-config-test zero-alloc-check force-zero-check zeroize-test deprecated-algs-test ecc-import-policy-test ext-sign-test no-local-sign-test ext-sign-demo ext-sign-force-failure coverage eat-psa-test eat-psa-float-test eat-psa-min-buffers-test eat-psa-claim-limits-test eat-psa-profile-test eat-psa-config-check eat-psa-ext-sign-test eat-psa-ext-sign-force-failure eat-psa-coverage eat-psa-coverage-force-failure hpke-coverage-force-failure generic-reduced-alg-test tool tool-test cmdline-test demo demos hpke-demo lean-verify psa-eat-lean-verify psa-eat-demo mldsa-demo mldsa-verify lms-demo lms-verify comprehensive scenarios release-scenarios release-coverage cxx-check valgrind-check release-validate release-artifacts interop-tcose tcose-upstream interop-go-cose interop-python-cwt interop-rust-coset c99-check c99-check-lms c99-hpke-check experimental-check clean FORCE
+.PHONY: all shared test pkg-config-test ecdsa-policy-test rsapss-policy-test countersign-config-test keywrap-config-test float-format-check zero-alloc-check force-zero-check zeroize-test deprecated-algs-test ecc-import-policy-test ext-sign-test no-local-sign-test ext-sign-demo ext-sign-force-failure coverage eat-psa-test eat-psa-float-test float-force-failure-test eat-psa-min-buffers-test eat-psa-claim-limits-test eat-psa-profile-test eat-psa-config-check eat-psa-ext-sign-test eat-psa-ext-sign-force-failure eat-psa-coverage eat-psa-coverage-force-failure hpke-coverage-force-failure generic-reduced-alg-test tool tool-test cmdline-test demo demos hpke-demo lean-verify psa-eat-lean-verify psa-eat-demo mldsa-demo mldsa-verify lms-demo lms-verify comprehensive scenarios release-scenarios release-coverage cxx-check valgrind-check release-validate release-artifacts interop-tcose tcose-upstream interop-go-cose interop-python-cwt interop-rust-coset c99-check c99-check-lms c99-hpke-check experimental-check clean FORCE
 
 # --- Core library ---
 all: $(LIB_A)
@@ -368,6 +368,35 @@ keywrap-config-test:
 	    -DWOLFCOSE_NO_AESCCM -fsyntax-only $(SRC)
 	@echo "PASS: AES Key Wrap compiles without AES-GCM or AES-CCM"
 
+# WOLFCOSE_FLOAT needs IEC 60559 objects; with the compiler's guarantee hidden
+# the build must stop unless the integrator asserts it. The stdc-predef guard
+# keeps libc from restoring it; NO_ATOMICS keeps wolfSSL off clang atomics.
+FLOAT_HIDE_IEEE = -D_STDC_PREDEF_H -U__STDC_IEC_559__ -U__GCC_IEC_559 \
+    -U__FLT_IS_IEC_60559__ -U__DBL_IS_IEC_60559__ -U__clang__ -U_MSC_VER \
+    -DWOLFSSL_NO_ATOMICS
+FLOAT_CHECK = $(CC) $(C99_FLAGS) -DWOLFCOSE_FLOAT -fsyntax-only
+FLOAT_PROBE = $(FLOAT_CHECK) -Itests/float_probe
+float-format-check:
+	@$(FLOAT_CHECK) $(FLOAT_HIDE_IEEE) src/wolfcose_cbor.c 2>&1 | \
+	    grep -q "requires IEC 60559 float and double objects"
+	$(FLOAT_CHECK) $(FLOAT_HIDE_IEEE) -DWOLFCOSE_FLOAT_IEEE754 \
+	    src/wolfcose_cbor.c
+	$(FLOAT_CHECK) $(FLOAT_HIDE_IEEE) -D__FLT_IS_IEC_60559__=1 \
+	    -D__DBL_IS_IEC_60559__=1 src/wolfcose_cbor.c
+	$(FLOAT_CHECK) src/wolfcose_cbor.c
+	$(FLOAT_PROBE) src/wolfcose_cbor.c
+	@for probe in -DPROBE_FLT_RADIX=16 -DPROBE_FLT_MANT_DIG=23 \
+	    -DPROBE_FLT_MAX_EXP=127 -DPROBE_DBL_MANT_DIG=56 \
+	    -DPROBE_DBL_MAX_EXP=128; do \
+	    $(FLOAT_PROBE) $$probe src/wolfcose_cbor.c 2>&1 | \
+	        grep -q "requires IEEE 754 binary32 float and binary64 double" || \
+	        { echo "FAIL: $$probe was not rejected"; exit 1; }; \
+	done
+	@$(FLOAT_CHECK) -U__FLOAT_WORD_ORDER__ -D__FLOAT_WORD_ORDER__=1 \
+	    src/wolfcose_cbor.c 2>&1 | \
+	    grep -q "requires float words in integer byte order"
+	@echo "PASS: WOLFCOSE_FLOAT format gate"
+
 zero-alloc-check:
 	sh scripts/check_zero_alloc.sh
 
@@ -395,6 +424,9 @@ eat-psa-test:
 eat-psa-float-test:
 	$(MAKE) clean
 	$(MAKE) eat-psa-test EXTRA_CFLAGS='-DWOLFCOSE_FLOAT'
+
+float-force-failure-test:
+	$(MAKE) coverage-force-failure EXTRA_CFLAGS='-DWOLFCOSE_FLOAT'
 
 # Validate the current profile with WOLFCOSE_MIN_BUFFERS. The shared claim
 # fixture includes every optional current claim, which proves the EAT parser

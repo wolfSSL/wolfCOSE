@@ -38,6 +38,9 @@
 
 #include <wolfcose/wolfcose.h>
 #include <stddef.h>
+#ifdef WOLFCOSE_FORCE_FAILURE
+    #include "force_failure.h"
+#endif
 #include <stdio.h>
 #include <string.h>
 
@@ -956,6 +959,24 @@ static void test_cbor_float_writers(void)
     }
     TEST_ASSERT(ret == WOLFCOSE_E_BUFFER_TOO_SMALL && ctx.idx == 0u,
                 "reject double writer undersized output");
+
+#ifdef WOLFCOSE_FORCE_FAILURE
+    ret = wc_CBOR_EncoderInit(&ctx, buf, sizeof(buf));
+    if (ret == WOLFCOSE_SUCCESS) {
+        wolfForceFailure_Set(WOLF_FAIL_FLOAT_LAYOUT);
+        ret = wc_CBOR_EncodeFloat(&ctx, 1.0f);
+    }
+    TEST_ASSERT(ret == WOLFCOSE_E_UNSUPPORTED && ctx.idx == 0u,
+                "float writer rejects an unexpected object layout");
+    ret = wc_CBOR_EncoderInit(&ctx, buf, sizeof(buf));
+    if (ret == WOLFCOSE_SUCCESS) {
+        wolfForceFailure_Set(WOLF_FAIL_FLOAT_LAYOUT);
+        ret = wc_CBOR_EncodeDouble(&ctx, 1.0);
+    }
+    TEST_ASSERT(ret == WOLFCOSE_E_UNSUPPORTED && ctx.idx == 0u,
+                "double writer rejects an unexpected object layout");
+    wolfForceFailure_Clear();
+#endif
 
     ret = wc_CBOR_DecoderInit(&ctx, buf, sizeof(buf));
     if (ret == WOLFCOSE_SUCCESS) {

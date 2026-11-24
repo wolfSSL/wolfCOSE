@@ -73,6 +73,10 @@ jobs:
       run: |
         make keywrap-config-test CC=${{ matrix.cc }} WOLFSSL_INC=$HOME/wolfssl-install/include
 
+    - name: Float format gate
+      run: |
+        make float-format-check CC=${{ matrix.cc }} WOLFSSL_INC=$HOME/wolfssl-install/include
+
     - name: Experimental-feature acknowledgement gate
       run: |
         make experimental-check CC=${{ matrix.cc }} WOLFSSL_INC=$HOME/wolfssl-install/include

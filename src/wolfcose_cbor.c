@@ -30,6 +30,40 @@
 
 #include "wolfcose_internal.h"
 #include <wolfssl/wolfcrypt/memory.h>  /* XMEMCPY */
+#ifdef WOLFCOSE_FLOAT
+#include <float.h>
+/* The float encoders copy host bits straight into CBOR binary32/binary64.
+ * Every C compiler's float.h defines FLT_RADIX; analyzers without system
+ * headers skip the check. */
+#if defined(FLT_RADIX)
+/* Annex F, a compiler format macro, or a compiler that only uses IEC 60559
+ * objects fixes the representation; WOLFCOSE_FLOAT_IEEE754 asserts it. */
+#if defined(__STDC_IEC_559__) || defined(__clang__) || defined(_MSC_VER) || \
+    defined(WOLFCOSE_FLOAT_IEEE754)
+    #define WOLFCOSE_FLOAT_HOST_IEEE754
+#elif defined(__FLT_IS_IEC_60559__) && defined(__DBL_IS_IEC_60559__)
+    #if (__FLT_IS_IEC_60559__ > 0) && (__DBL_IS_IEC_60559__ > 0)
+        #define WOLFCOSE_FLOAT_HOST_IEEE754
+    #endif
+#elif defined(__GCC_IEC_559)
+    #if (__GCC_IEC_559 > 0)
+        #define WOLFCOSE_FLOAT_HOST_IEEE754
+    #endif
+#endif
+#if !defined(WOLFCOSE_FLOAT_HOST_IEEE754)
+    #error "WOLFCOSE_FLOAT requires IEC 60559 float and double objects"
+#endif
+#if (FLT_RADIX != 2) || (FLT_MANT_DIG != 24) || (FLT_MAX_EXP != 128) || \
+    (DBL_MANT_DIG != 53) || (DBL_MAX_EXP != 1024)
+    #error "WOLFCOSE_FLOAT requires IEEE 754 binary32 float and binary64 double"
+#endif
+#if defined(__FLOAT_WORD_ORDER__) && defined(__BYTE_ORDER__)
+    #if (__FLOAT_WORD_ORDER__ != __BYTE_ORDER__)
+        #error "WOLFCOSE_FLOAT requires float words in integer byte order"
+    #endif
+#endif
+#endif
+#endif
 
 #if defined(WOLFCOSE_CBOR_DECODE)
 static int wolfCose_CBOR_AllowsNonpreferred(uint32_t decodeFlags)
@@ -534,6 +568,25 @@ int wc_CBOR_EncodeNull(WOLFCOSE_CBOR_CTX* ctx)
 }
 
 #ifdef WOLFCOSE_FLOAT
+/* Not every compiler reports float word order, so check the copied layout. */
+static int wolfCose_CBOR_FloatLayoutOk(void)
+{
+    const float f = 1.0f + FLT_EPSILON;
+    const double d = 1.0 + DBL_EPSILON;
+    uint32_t fBits = 0u;
+    uint64_t dBits = 0u;
+
+    int ret = 0;
+
+    (void)XMEMCPY((void*)&fBits, (const void*)&f, sizeof(fBits));
+    (void)XMEMCPY((void*)&dBits, (const void*)&d, sizeof(dBits));
+    if ((fBits == 0x3F800001u) &&
+        (dBits == (((uint64_t)0x3FF00000u << 32) | 1u))) {
+        INJECT_FAILURE(WOLF_FAIL_FLOAT_LAYOUT, 0, ret = 1);
+    }
+    return ret;
+}
+
 int wc_CBOR_EncodeFloat(WOLFCOSE_CBOR_CTX* ctx, float val)
 {
     int ret;
@@ -541,6 +594,9 @@ int wc_CBOR_EncodeFloat(WOLFCOSE_CBOR_CTX* ctx, float val)
 
     if (wolfCose_CBOR_IsEncodeContext(ctx) == 0) {
         ret = WOLFCOSE_E_INVALID_ARG;
+    }
+    else if (wolfCose_CBOR_FloatLayoutOk() == 0) {
+        ret = WOLFCOSE_E_UNSUPPORTED;
     }
     else if (wolfCose_CBOR_HasRoom(ctx, 5u) == 0) {
         ret = WOLFCOSE_E_BUFFER_TOO_SMALL;
@@ -563,6 +619,9 @@ int wc_CBOR_EncodeDouble(WOLFCOSE_CBOR_CTX* ctx, double val)
 
     if (wolfCose_CBOR_IsEncodeContext(ctx) == 0) {
         ret = WOLFCOSE_E_INVALID_ARG;
+    }
+    else if (wolfCose_CBOR_FloatLayoutOk() == 0) {
+        ret = WOLFCOSE_E_UNSUPPORTED;
     }
     else if (wolfCose_CBOR_HasRoom(ctx, 9u) == 0) {
         ret = WOLFCOSE_E_BUFFER_TOO_SMALL;

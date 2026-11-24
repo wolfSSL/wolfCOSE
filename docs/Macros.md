@@ -58,6 +58,13 @@ Extension names for `WOLFCOSE_ENABLE_<X>`: `ES384`, `ES512`, `EDDSA`, `ED448`, `
 COSE-HPKE uses its own explicit gates rather than this generic extension rule,
 so it never becomes enabled merely because wolfSSL provides HPKE.
 
+`WOLFCOSE_FLOAT` adds `wc_CBOR_EncodeFloat()` and `wc_CBOR_EncodeDouble()`. It
+requires IEEE 754 binary32 `float` and binary64 `double`, and the build stops
+with `#error` on any other floating-point format. The compiler must also
+guarantee IEC 60559 objects (`__STDC_IEC_559__`, `__FLT_IS_IEC_60559__` with
+`__DBL_IS_IEC_60559__`, `__GCC_IEC_559`, Clang or MSVC); otherwise define
+`WOLFCOSE_FLOAT_IEEE754` to assert the format.
+
 An extension is compiled in when it is explicitly enabled (`WOLFCOSE_ENABLE_<X>`), or — in a non-lean build — when wolfSSL provides the primitive and it is not opted out with `WOLFCOSE_NO_<X>`. Enabling an extension wolfSSL cannot provide is a compile error. The resolved state is exposed internally as read-only `WOLFCOSE_HAVE_<X>` gates (e.g. `WOLFCOSE_HAVE_MLDSA`); sources, tests, and examples compile against those, so you set `WOLFCOSE_ENABLE_*`/`WOLFCOSE_NO_*`, not `WOLFCOSE_HAVE_*`.
 
 ## PSA/EAT Attestation Gates

@@ -594,6 +594,9 @@ WOLFCOSE_API int wc_CBOR_EncodeFalse(WOLFCOSE_CBOR_CTX* ctx);
 WOLFCOSE_API int wc_CBOR_EncodeNull(WOLFCOSE_CBOR_CTX* ctx);
 
 #ifdef WOLFCOSE_FLOAT
+/* WOLFCOSE_FLOAT builds fail to compile unless float is IEEE 754 binary32
+ * and double is IEEE 754 binary64; an encoder returns WOLFCOSE_E_UNSUPPORTED
+ * if their bytes are not stored in integer byte order. */
 /** \brief Encode an IEEE 754 single-precision float. */
 WOLFCOSE_API int wc_CBOR_EncodeFloat(WOLFCOSE_CBOR_CTX* ctx, float val);
 

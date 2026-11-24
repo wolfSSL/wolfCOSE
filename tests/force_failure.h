@@ -113,6 +113,8 @@ typedef enum {
     /* External signer failures */
     WOLF_FAIL_EXT_SIGN,              /* WOLFCOSE_SIGN_CB */
 
+    WOLF_FAIL_FLOAT_LAYOUT,          /* float object byte order check */
+
     WOLF_FAIL_COUNT
 } WolfForceFailure;
 
