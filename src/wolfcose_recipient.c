@@ -1165,7 +1165,7 @@ int wolfCose_Hpke0SealInit(WOLFCOSE_HPKE_0_SEAL_CTX* sealCtx,
     }
     if (ret == WOLFCOSE_SUCCESS) {
         hpkeRet = wc_ecc_make_key_ex(rng, 32, &sealCtx->ephemeralKey,
-                                      ECC_SECP256R1);
+                                      (int)ECC_SECP256R1);
         if (hpkeRet != 0) {
             ret = WOLFCOSE_E_CRYPTO;
         }
