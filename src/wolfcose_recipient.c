@@ -107,7 +107,7 @@ int wolfCose_KeyWrap(int32_t alg, const WOLFCOSE_KEY* kek,
     if ((kek == NULL) || (cek == NULL) || (out == NULL) || (outLen == NULL)) {
         ret = WOLFCOSE_E_INVALID_ARG;
     }
-    else if (kek->kty != WOLFCOSE_KTY_SYMMETRIC) {
+    else if (wolfCose_KeyIsSymmetric(kek) == 0) {
         ret = WOLFCOSE_E_COSE_KEY_TYPE;
     }
     else {
@@ -165,7 +165,7 @@ int wolfCose_KeyUnwrap(int32_t alg, const WOLFCOSE_KEY* kek,
     if ((kek == NULL) || (wrappedCek == NULL) || (cekOut == NULL) || (cekLen == NULL)) {
         ret = WOLFCOSE_E_INVALID_ARG;
     }
-    else if (kek->kty != WOLFCOSE_KTY_SYMMETRIC) {
+    else if (wolfCose_KeyIsSymmetric(kek) == 0) {
         ret = WOLFCOSE_E_COSE_KEY_TYPE;
     }
     else if (wrappedLen < 24u) {

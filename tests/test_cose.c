@@ -8777,6 +8777,219 @@ static void test_cose_key_encode_ecc_curve_mismatch(void)
 #endif /* WOLFCOSE_HAVE_ES384 */
 #endif /* WOLFCOSE_HAVE_ES256 */
 
+/* Symmetric operations must refuse a key whose attachment names another
+ * key type, even when its kty and length look right. */
+static void test_cose_symmetric_attachment(void)
+{
+    static const uint8_t key16[16] = {
+        0x01u, 0x02u, 0x03u, 0x04u, 0x05u, 0x06u, 0x07u, 0x08u,
+        0x09u, 0x0Au, 0x0Bu, 0x0Cu, 0x0Du, 0x0Eu, 0x0Fu, 0x10u
+    };
+    static const uint8_t key32[32] = {
+        0x11u, 0x12u, 0x13u, 0x14u, 0x15u, 0x16u, 0x17u, 0x18u,
+        0x19u, 0x1Au, 0x1Bu, 0x1Cu, 0x1Du, 0x1Eu, 0x1Fu, 0x20u,
+        0x21u, 0x22u, 0x23u, 0x24u, 0x25u, 0x26u, 0x27u, 0x28u,
+        0x29u, 0x2Au, 0x2Bu, 0x2Cu, 0x2Du, 0x2Eu, 0x2Fu, 0x30u
+    };
+    static const uint8_t iv[12] = { 0u };
+    static const uint8_t payload[] = { 0x61u, 0x62u, 0x63u };
+    static uint8_t scratch[512];
+    static uint8_t out[512];
+    static uint8_t plain[64];
+    WOLFCOSE_KEY good16;
+    WOLFCOSE_KEY good32;
+    WOLFCOSE_KEY bad16;
+    WOLFCOSE_KEY bad32;
+    WOLFCOSE_KEY decoded32;
+    WOLFCOSE_RECIPIENT rcpt;
+    WOLFCOSE_HDR hdr;
+#if defined(WOLFCOSE_KEY_WRAP) && defined(WOLFCOSE_HAVE_AESGCM) && \
+    defined(WOLFCOSE_ENCRYPT_ENCRYPT) && defined(WOLFCOSE_ENCRYPT_DECRYPT)
+    WC_RNG rng;
+#endif
+    const uint8_t* dec = NULL;
+    size_t decLen = 0;
+    size_t outLen = 0;
+    size_t plainLen = 0;
+    static uint8_t keyBuf[128];
+    size_t keyLen = 0;
+    int ret;
+
+    TEST_LOG("  [Symmetric key attachment]\n");
+    (void)iv; (void)payload; (void)plain; (void)rcpt; (void)hdr;
+    (void)dec; (void)decLen; (void)plainLen;
+    (void)decoded32; (void)keyBuf; (void)keyLen;
+
+    (void)wc_CoseKey_Init(&good16);
+    (void)wc_CoseKey_Init(&good32);
+    ret = wc_CoseKey_SetSymmetric(&good16, key16, sizeof(key16));
+    if (ret == 0) {
+        ret = wc_CoseKey_SetSymmetric(&good32, key32, sizeof(key32));
+    }
+    TEST_ASSERT(ret == 0, "symmetric attachment key setup");
+    bad16 = good16;
+    bad32 = good32;
+    bad16.attachedType = WOLFCOSE_ATT_ECC;
+    bad32.attachedType = WOLFCOSE_ATT_ECC;
+
+    ret = wc_CoseKey_Encode(&bad32, out, sizeof(out), &outLen);
+    TEST_ASSERT(ret == WOLFCOSE_E_COSE_KEY_TYPE,
+                "symmetric key encode rejects foreign attachment");
+    ret = wc_CoseKey_EncodeSize(&bad32, &outLen);
+    TEST_ASSERT(ret == WOLFCOSE_E_COSE_KEY_TYPE,
+                "symmetric key size rejects foreign attachment");
+
+#if defined(WOLFCOSE_HAVE_AESGCM) && defined(WOLFCOSE_ENCRYPT0_ENCRYPT) && \
+    defined(WOLFCOSE_ENCRYPT0_DECRYPT)
+    ret = wc_CoseEncrypt0_Encrypt(&bad16, WOLFCOSE_ALG_A128GCM,
+        iv, sizeof(iv), payload, sizeof(payload), NULL, 0, NULL, NULL, 0,
+        scratch, sizeof(scratch), out, sizeof(out), &outLen);
+    TEST_ASSERT(ret == WOLFCOSE_E_COSE_KEY_TYPE,
+                "encrypt0 rejects foreign attachment");
+    ret = wc_CoseEncrypt0_Encrypt(&good16, WOLFCOSE_ALG_A128GCM,
+        iv, sizeof(iv), payload, sizeof(payload), NULL, 0, NULL, NULL, 0,
+        scratch, sizeof(scratch), out, sizeof(out), &outLen);
+    TEST_ASSERT(ret == 0, "encrypt0 attachment baseline");
+    if (ret == 0) {
+        ret = wc_CoseEncrypt0_Decrypt(&bad16, out, outLen, NULL, 0, NULL, 0,
+            scratch, sizeof(scratch), &hdr, plain, sizeof(plain), &plainLen);
+        TEST_ASSERT(ret == WOLFCOSE_E_COSE_KEY_TYPE,
+                    "decrypt0 rejects foreign attachment");
+    }
+#endif
+
+#if defined(WOLFCOSE_HAVE_HMAC256) && defined(WOLFCOSE_MAC0_CREATE) && \
+    defined(WOLFCOSE_MAC0_VERIFY)
+    ret = wc_CoseMac0_Create(&bad32, WOLFCOSE_ALG_HMAC_256_256, NULL, 0,
+        payload, sizeof(payload), NULL, 0, NULL, 0,
+        scratch, sizeof(scratch), out, sizeof(out), &outLen);
+    TEST_ASSERT(ret == WOLFCOSE_E_COSE_KEY_TYPE,
+                "mac0 create rejects foreign attachment");
+    ret = wc_CoseMac0_Create(&good32, WOLFCOSE_ALG_HMAC_256_256, NULL, 0,
+        payload, sizeof(payload), NULL, 0, NULL, 0,
+        scratch, sizeof(scratch), out, sizeof(out), &outLen);
+    TEST_ASSERT(ret == 0, "mac0 attachment baseline");
+    if (ret == 0) {
+        ret = wc_CoseMac0_Verify(&bad32, out, outLen, NULL, 0, NULL, 0,
+            scratch, sizeof(scratch), &hdr, &dec, &decLen);
+        TEST_ASSERT(ret == WOLFCOSE_E_COSE_KEY_TYPE,
+                    "mac0 verify rejects foreign attachment");
+    }
+#endif
+
+#if defined(WOLFCOSE_HAVE_AESGCM) && defined(WOLFCOSE_ENCRYPT_ENCRYPT) && \
+    defined(WOLFCOSE_ENCRYPT_DECRYPT)
+    rcpt.algId = WOLFCOSE_ALG_DIRECT;
+    rcpt.key = &good16;
+    rcpt.kid = NULL;
+    rcpt.kidLen = 0;
+    ret = wc_CoseEncrypt_Encrypt(&rcpt, 1, WOLFCOSE_ALG_A128GCM,
+        iv, sizeof(iv), payload, sizeof(payload), NULL, 0, NULL, 0,
+        scratch, sizeof(scratch), out, sizeof(out), &outLen, NULL);
+    TEST_ASSERT(ret == 0, "encrypt direct attachment baseline");
+    rcpt.key = &bad16;
+    if (ret == 0) {
+        ret = wc_CoseEncrypt_Decrypt(&rcpt, 0, out, outLen, NULL, 0, NULL, 0,
+            scratch, sizeof(scratch), &hdr, plain, sizeof(plain), &plainLen);
+        TEST_ASSERT(ret == WOLFCOSE_E_COSE_KEY_TYPE,
+                    "decrypt direct rejects foreign attachment");
+    }
+    ret = wc_CoseEncrypt_Encrypt(&rcpt, 1, WOLFCOSE_ALG_A128GCM,
+        iv, sizeof(iv), payload, sizeof(payload), NULL, 0, NULL, 0,
+        scratch, sizeof(scratch), out, sizeof(out), &outLen, NULL);
+    TEST_ASSERT(ret == WOLFCOSE_E_COSE_KEY_TYPE,
+                "encrypt direct rejects foreign attachment");
+#endif
+
+#if defined(WOLFCOSE_HAVE_HMAC256) && defined(WOLFCOSE_MAC_CREATE) && \
+    defined(WOLFCOSE_MAC_VERIFY)
+    rcpt.algId = WOLFCOSE_ALG_DIRECT;
+    rcpt.key = &good32;
+    rcpt.kid = NULL;
+    rcpt.kidLen = 0;
+    ret = wc_CoseMac_Create(&rcpt, 1, WOLFCOSE_ALG_HMAC_256_256,
+        payload, sizeof(payload), NULL, 0, NULL, 0,
+        scratch, sizeof(scratch), out, sizeof(out), &outLen);
+    TEST_ASSERT(ret == 0, "mac direct attachment baseline");
+    rcpt.key = &bad32;
+    if (ret == 0) {
+        ret = wc_CoseMac_Verify(&rcpt, 0, out, outLen, NULL, 0, NULL, 0,
+            scratch, sizeof(scratch), &hdr, &dec, &decLen);
+        TEST_ASSERT(ret == WOLFCOSE_E_COSE_KEY_TYPE,
+                    "mac verify rejects foreign attachment");
+    }
+    ret = wc_CoseMac_Create(&rcpt, 1, WOLFCOSE_ALG_HMAC_256_256,
+        payload, sizeof(payload), NULL, 0, NULL, 0,
+        scratch, sizeof(scratch), out, sizeof(out), &outLen);
+    TEST_ASSERT(ret == WOLFCOSE_E_COSE_KEY_TYPE,
+                "mac create rejects foreign attachment");
+#endif
+
+#if defined(WOLFCOSE_KEY_WRAP) && defined(WOLFCOSE_HAVE_AESGCM) && \
+    defined(WOLFCOSE_ENCRYPT_ENCRYPT) && defined(WOLFCOSE_ENCRYPT_DECRYPT)
+    rcpt.algId = WOLFCOSE_ALG_A128KW;
+    rcpt.key = &good16;
+    rcpt.kid = NULL;
+    rcpt.kidLen = 0;
+    ret = wc_InitRng(&rng);
+    TEST_ASSERT(ret == 0, "key wrap attachment rng");
+    if (ret == 0) {
+        ret = wc_CoseEncrypt_Encrypt(&rcpt, 1, WOLFCOSE_ALG_A128GCM,
+            iv, sizeof(iv), payload, sizeof(payload), NULL, 0, NULL, 0,
+            scratch, sizeof(scratch), out, sizeof(out), &outLen, &rng);
+        TEST_ASSERT(ret == 0, "key wrap attachment baseline");
+        rcpt.key = &bad16;
+        if (ret == 0) {
+            ret = wc_CoseEncrypt_Decrypt(&rcpt, 0, out, outLen, NULL, 0,
+                NULL, 0, scratch, sizeof(scratch), &hdr, plain,
+                sizeof(plain), &plainLen);
+            TEST_ASSERT(ret == WOLFCOSE_E_COSE_KEY_TYPE,
+                        "key unwrap rejects foreign attachment");
+        }
+        ret = wc_CoseEncrypt_Encrypt(&rcpt, 1, WOLFCOSE_ALG_A128GCM,
+            iv, sizeof(iv), payload, sizeof(payload), NULL, 0, NULL, 0,
+            scratch, sizeof(scratch), out, sizeof(out), &outLen, &rng);
+        TEST_ASSERT(ret == WOLFCOSE_E_COSE_KEY_TYPE,
+                    "key wrap rejects foreign attachment");
+        (void)wc_FreeRng(&rng);
+    }
+#endif
+
+#if defined(WOLFCOSE_KEY_ENCODE) && defined(WOLFCOSE_KEY_DECODE)
+    /* A decoded symmetric key carries no attachment and stays usable. */
+    ret = wc_CoseKey_Encode(&good32, keyBuf, sizeof(keyBuf), &keyLen);
+    TEST_ASSERT(ret == 0, "symmetric key encode for decode");
+    if (ret == 0) {
+        (void)wc_CoseKey_Init(&decoded32);
+        ret = wc_CoseKey_Decode(&decoded32, keyBuf, keyLen);
+        TEST_ASSERT((ret == 0) &&
+                    (decoded32.attachedType == WOLFCOSE_ATT_NONE),
+                    "decoded symmetric key has no attachment");
+    }
+    if (ret == 0) {
+        ret = wc_CoseKey_Encode(&decoded32, out, sizeof(out), &outLen);
+        TEST_ASSERT((ret == 0) && (outLen == keyLen) &&
+                    (XMEMCMP(out, keyBuf, keyLen) == 0),
+                    "decoded symmetric key re-encodes");
+    }
+#if defined(WOLFCOSE_HAVE_HMAC256) && defined(WOLFCOSE_MAC0_CREATE) && \
+    defined(WOLFCOSE_MAC0_VERIFY)
+    if (ret == 0) {
+        ret = wc_CoseMac0_Create(&decoded32, WOLFCOSE_ALG_HMAC_256_256, NULL,
+            0, payload, sizeof(payload), NULL, 0, NULL, 0,
+            scratch, sizeof(scratch), out, sizeof(out), &outLen);
+        TEST_ASSERT(ret == 0, "decoded symmetric key creates a mac0");
+    }
+    if (ret == 0) {
+        ret = wc_CoseMac0_Verify(&good32, out, outLen, NULL, 0, NULL, 0,
+            scratch, sizeof(scratch), &hdr, &dec, &decLen);
+        TEST_ASSERT(ret == 0, "decoded symmetric key mac0 verifies");
+    }
+#endif
+#endif
+    (void)scratch;
+}
+
 /* The size query must be exact, not an upper bound, for every key type the
  * build supports. Compares against what the encoder actually writes. */
 static void test_cose_key_encode_size_exact(void)
@@ -30863,6 +31076,7 @@ int test_cose(void)
 #endif
 #endif
     test_cose_key_encode_size_exact();
+    test_cose_symmetric_attachment();
 #if defined(WOLFCOSE_HAVE_EDDSA) || defined(WOLFCOSE_HAVE_ED448) || \
     (defined(WOLFCOSE_HAVE_RSAPSS) && defined(WOLFSSL_KEY_GEN)) || \
     defined(WOLFCOSE_HAVE_MLDSA)

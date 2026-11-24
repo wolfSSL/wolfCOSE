@@ -372,7 +372,7 @@ int wc_CoseEncrypt_Encrypt(const WOLFCOSE_RECIPIENT* recipients,
                 ret = WOLFCOSE_E_COSE_BAD_ALG;
             }
             else if ((recipients[i].key == NULL) ||
-                     (recipients[i].key->kty != WOLFCOSE_KTY_SYMMETRIC)) {
+                     (wolfCose_KeyIsSymmetric(recipients[i].key) == 0)) {
                 ret = WOLFCOSE_E_COSE_KEY_TYPE;
             }
             else {
@@ -402,7 +402,7 @@ int wc_CoseEncrypt_Encrypt(const WOLFCOSE_RECIPIENT* recipients,
     if (ret == WOLFCOSE_SUCCESS) {
         /* Direct key: recipient key is symmetric */
         if ((recipients[0].key == NULL) ||
-            (recipients[0].key->kty != WOLFCOSE_KTY_SYMMETRIC) ||
+            (wolfCose_KeyIsSymmetric(recipients[0].key) == 0) ||
             (recipients[0].key->key.symm.keyLen != keyLen)) {
             ret = WOLFCOSE_E_COSE_KEY_TYPE;
         }
@@ -1461,7 +1461,7 @@ int wc_CoseEncrypt_Decrypt(const WOLFCOSE_RECIPIENT* recipient,
 #if defined(WOLFCOSE_KEY_WRAP)
     if ((ret == WOLFCOSE_SUCCESS) && (useKeyWrap != 0)) {
         if ((recipient->key == NULL) ||
-            (recipient->key->kty != WOLFCOSE_KTY_SYMMETRIC)) {
+            (wolfCose_KeyIsSymmetric(recipient->key) == 0)) {
             ret = WOLFCOSE_E_COSE_KEY_TYPE;
         }
         if (ret == WOLFCOSE_SUCCESS) {
@@ -1481,7 +1481,7 @@ int wc_CoseEncrypt_Decrypt(const WOLFCOSE_RECIPIENT* recipient,
 #endif
     if (ret == WOLFCOSE_SUCCESS) {
         if ((recipient->key == NULL) ||
-            (recipient->key->kty != WOLFCOSE_KTY_SYMMETRIC) ||
+            (wolfCose_KeyIsSymmetric(recipient->key) == 0) ||
             (recipient->key->key.symm.keyLen != keyLen)) {
             ret = WOLFCOSE_E_COSE_KEY_TYPE;
         }

@@ -1232,7 +1232,8 @@ int wc_CoseKey_Encode_ex(const WOLFCOSE_KEY* key, uint8_t* out, size_t outSz,
                 ret = WOLFCOSE_E_COSE_KEY_TYPE;
             }
             if ((ret == WOLFCOSE_SUCCESS) &&
-                ((key->key.symm.key == NULL) ||
+                ((wolfCose_KeyIsSymmetric(key) == 0) ||
+                 (key->key.symm.key == NULL) ||
                  (key->key.symm.keyLen == 0u))) {
                 ret = WOLFCOSE_E_COSE_KEY_TYPE;
             }
@@ -1753,7 +1754,8 @@ int wc_CoseKey_EncodeSize_ex(const WOLFCOSE_KEY* key, size_t* outLen,
                 ret = WOLFCOSE_E_COSE_KEY_TYPE;
             }
             if ((ret == WOLFCOSE_SUCCESS) &&
-                ((key->key.symm.key == NULL) ||
+                ((wolfCose_KeyIsSymmetric(key) == 0) ||
+                 (key->key.symm.key == NULL) ||
                  (key->key.symm.keyLen == 0u))) {
                 ret = WOLFCOSE_E_COSE_KEY_TYPE;
             }

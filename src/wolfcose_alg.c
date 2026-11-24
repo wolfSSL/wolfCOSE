@@ -339,6 +339,14 @@ int wolfCose_CrvKeySize(int32_t crv, size_t* keySz)
     return ret;
 }
 
+int wolfCose_KeyIsSymmetric(const WOLFCOSE_KEY* key)
+{
+    /* A decoded raw symmetric key keeps no attachment of its own. */
+    return ((key->kty == WOLFCOSE_KTY_SYMMETRIC) &&
+            ((key->attachedType == WOLFCOSE_ATT_NONE) ||
+             (key->attachedType == WOLFCOSE_ATT_SYMMETRIC))) ? 1 : 0;
+}
+
 #ifdef HAVE_ECC
 int wolfCose_CrvToWcCurve(int32_t crv, int* wcCrv)
 {

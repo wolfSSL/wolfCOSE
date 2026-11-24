@@ -118,7 +118,7 @@ int wc_CoseEncrypt0_Encrypt(const WOLFCOSE_KEY* key, int32_t alg,
     }
 #endif
 
-    if ((ret == WOLFCOSE_SUCCESS) && (key->kty != WOLFCOSE_KTY_SYMMETRIC)) {
+    if ((ret == WOLFCOSE_SUCCESS) && (wolfCose_KeyIsSymmetric(key) == 0)) {
         ret = WOLFCOSE_E_COSE_KEY_TYPE;
     }
     /* Honour the key->alg pin. */
@@ -482,7 +482,7 @@ int wc_CoseEncrypt0_Decrypt(const WOLFCOSE_KEY* key,
     }
 #endif
 
-    if ((ret == WOLFCOSE_SUCCESS) && (key->kty != WOLFCOSE_KTY_SYMMETRIC)) {
+    if ((ret == WOLFCOSE_SUCCESS) && (wolfCose_KeyIsSymmetric(key) == 0)) {
         ret = WOLFCOSE_E_COSE_KEY_TYPE;
     }
 

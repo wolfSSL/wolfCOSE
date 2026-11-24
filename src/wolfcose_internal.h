@@ -542,6 +542,9 @@ WOLFCOSE_LOCAL int wolfCose_ExtSign(const WOLFCOSE_KEY* key, int32_t alg,
 #endif
 
 
+/* KeyIsSymmetric -- defined in wolfcose_alg.c */
+WOLFCOSE_LOCAL int wolfCose_KeyIsSymmetric(const WOLFCOSE_KEY* key);
+
 #ifdef HAVE_ECC
 /* EccKeyCheckCurve -- defined in wolfcose_alg.c */
 WOLFCOSE_LOCAL int wolfCose_EccKeyCheckCurve(int32_t crv, ecc_key* eccKey);

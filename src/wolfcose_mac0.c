@@ -381,7 +381,7 @@ int wc_CoseMac0_Create(const WOLFCOSE_KEY* key, int32_t alg,
         ret = WOLFCOSE_E_INVALID_ARG;
     }
 
-    if ((ret == WOLFCOSE_SUCCESS) && (key->kty != WOLFCOSE_KTY_SYMMETRIC)) {
+    if ((ret == WOLFCOSE_SUCCESS) && (wolfCose_KeyIsSymmetric(key) == 0)) {
         ret = WOLFCOSE_E_COSE_KEY_TYPE;
     }
     /* RFC 9052 §7: when key->alg is set it MUST match the message alg. */
@@ -594,7 +594,7 @@ int wolfCose_Mac0_Verify_ex(const WOLFCOSE_KEY* key,
     }
 #endif
 
-    if ((ret == WOLFCOSE_SUCCESS) && (key->kty != WOLFCOSE_KTY_SYMMETRIC)) {
+    if ((ret == WOLFCOSE_SUCCESS) && (wolfCose_KeyIsSymmetric(key) == 0)) {
         ret = WOLFCOSE_E_COSE_KEY_TYPE;
     }
 

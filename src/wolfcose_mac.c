@@ -157,7 +157,7 @@ int wc_CoseMac_Create(const WOLFCOSE_RECIPIENT* recipients,
     /* Validate first recipient has correct key. */
     if ((ret == WOLFCOSE_SUCCESS) &&
         ((recipients[0].key == NULL) ||
-        (recipients[0].key->kty != WOLFCOSE_KTY_SYMMETRIC))) {
+        (wolfCose_KeyIsSymmetric(recipients[0].key) == 0))) {
         ret = WOLFCOSE_E_COSE_KEY_TYPE;
     }
     for (i = 0; (ret == WOLFCOSE_SUCCESS) && (i < recipientCount); i++) {
@@ -633,7 +633,7 @@ int wc_CoseMac_Verify(const WOLFCOSE_RECIPIENT* recipient,
     /* Validate key and enforce key->alg agreement with the message. */
     if ((ret == WOLFCOSE_SUCCESS) &&
         ((recipient->key == NULL) ||
-        (recipient->key->kty != WOLFCOSE_KTY_SYMMETRIC))) {
+        (wolfCose_KeyIsSymmetric(recipient->key) == 0))) {
         ret = WOLFCOSE_E_COSE_KEY_TYPE;
     }
     /* An unprotected alg is safe only when constrained by key policy. */
