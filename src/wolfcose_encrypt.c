@@ -794,6 +794,46 @@ int wc_CoseEncrypt_Encrypt(const WOLFCOSE_RECIPIENT* recipients,
 #endif /* WOLFCOSE_ENCRYPT_ENCRYPT */
 
 #if defined(WOLFCOSE_ENCRYPT_DECRYPT)
+#if defined(WOLFCOSE_ECDH_ES_DIRECT) && defined(HAVE_ECC) && defined(HAVE_HKDF)
+/* RFC 9052 Section 3: a receiver checks the protected bucket first. The
+ * protected header decode has already rejected duplicate labels. */
+static int wolfCose_DecodeProtectedEphemeralKey(const uint8_t* data,
+    size_t dataLen, int* crv, uint8_t* x, size_t xSz, size_t* xLen,
+    uint8_t* y, size_t ySz, size_t* yLen)
+{
+    int ret;
+    WOLFCOSE_CBOR_CTX pctx;
+    size_t mapCount = 0;
+    size_t mapCountBound = 0u;
+    size_t j;
+
+    ret = wc_CBOR_DecoderInit(&pctx, data, dataLen);
+    if (ret == WOLFCOSE_SUCCESS) {
+        ret = wc_CBOR_DecodeMapStart(&pctx, &mapCount);
+    }
+    /* The caller's protected header decode already rejected a larger map. */
+    mapCountBound = (mapCount < (size_t)WOLFCOSE_MAX_MAP_ITEMS) ? mapCount :
+        (size_t)WOLFCOSE_MAX_MAP_ITEMS;
+    for (j = 0; (ret == WOLFCOSE_SUCCESS) && (j < mapCountBound); j++) {
+        WOLFCOSE_CBOR_LABEL label;
+
+        ret = wc_CBOR_DecodeLabel(&pctx, &label);
+        if ((ret == WOLFCOSE_SUCCESS) &&
+            (wc_CBOR_LabelIsInt(&label, WOLFCOSE_HDR_EPHEMERAL_KEY) != 0)) {
+            ret = wolfCose_DecodeEphemeralKey(&pctx, crv, x, xSz, xLen,
+                                              y, ySz, yLen);
+        }
+        else if (ret == WOLFCOSE_SUCCESS) {
+            ret = wc_CBOR_Skip(&pctx);
+        }
+        else {
+            /* No action required */
+        }
+    }
+    return ret;
+}
+#endif
+
 /**
  * wc_CoseEncrypt_Decrypt - Decrypt a COSE_Encrypt message
  */
@@ -1118,7 +1158,19 @@ int wc_CoseEncrypt_Decrypt(const WOLFCOSE_RECIPIENT* recipient,
         WOLFCOSE_HDR_STATE unprotState;
 
         wolfCose_HdrStateInit(&unprotState);
-        ret = wc_CBOR_DecodeMapStart(&ctx, &mapCount);
+        if (wolfCose_HdrStateContains(&recipientHdrState,
+                WOLFCOSE_HDR_EPHEMERAL_KEY) != 0) {
+            ret = wolfCose_DecodeProtectedEphemeralKey(recipientProtectedData,
+                recipientProtectedLen, &ephemCrv,
+                ephemPubX, sizeof(ephemPubX), &ephemPubXLen,
+                ephemPubY, sizeof(ephemPubY), &ephemPubYLen);
+            if (ret == WOLFCOSE_SUCCESS) {
+                haveEphemKey = 1;
+            }
+        }
+        if (ret == WOLFCOSE_SUCCESS) {
+            ret = wc_CBOR_DecodeMapStart(&ctx, &mapCount);
+        }
 
         if ((ret == WOLFCOSE_SUCCESS) && (mapCount > (size_t)WOLFCOSE_MAX_MAP_ITEMS)) {
             ret = WOLFCOSE_E_CBOR_MALFORMED;

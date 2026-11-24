@@ -16933,6 +16933,201 @@ static void test_cose_encrypt_direct_wrong_key_type(void)
 
 #endif /* WOLFCOSE_ENCRYPT && WOLFCOSE_HAVE_AESGCM && WOLFCOSE_KEY_WRAP */
 
+#if defined(WOLFCOSE_ENCRYPT) && defined(WOLFCOSE_ECDH_ES_DIRECT) && \
+    defined(WOLFCOSE_HAVE_ES256) && defined(HAVE_HKDF) && \
+    defined(WOLFCOSE_HAVE_AESGCM) && defined(WOLFCOSE_KEY_ENCODE) && \
+    defined(WOLFCOSE_ENCRYPT_DECRYPT)
+/* Build a COSE_Encrypt whose ECDH-ES recipient carries the ephemeral key in
+ * its protected bucket; dupUnprotected repeats it in the unprotected bucket. */
+static int test_ecdh_protected_ephemeral_msg(const uint8_t* ephemCose,
+    size_t ephemCoseLen, WOLFCOSE_KEY* ephemKey, ecc_key* recipientEcc,
+    int dupUnprotected, uint8_t* msg, size_t msgSz, size_t* msgLen)
+{
+    static const uint8_t bodyProt[] = { 0xA1u, 0x01u, 0x01u };
+    static const uint8_t encCtx[] = {
+        0x45u, 0x6Eu, 0x63u, 0x72u, 0x79u, 0x70u, 0x74u
+    };
+    static const uint8_t payload[] = { 0x70u, 0x72u, 0x6Fu, 0x74u };
+    static const uint8_t iv[12] = { 0x01u };
+    uint8_t rcptProt[160];
+    uint8_t rx[32];
+    uint8_t ry[32];
+    word32 rxLen = (word32)sizeof(rx);
+    word32 ryLen = (word32)sizeof(ry);
+    uint8_t cek[16];
+    uint8_t kdfCtx[256];
+    uint8_t encStruct[32];
+    uint8_t ct[sizeof(payload) + 16u];
+    size_t rcptProtLen = 4u + ephemCoseLen;
+    WOLFCOSE_CBOR_CTX enc;
+    Aes aes;
+    int ret;
+
+    rcptProt[0] = 0xA2u;
+    rcptProt[1] = 0x01u;
+    rcptProt[2] = 0x38u;
+    rcptProt[3] = 0x18u;
+    ret = (rcptProtLen + 1u <= sizeof(rcptProt)) ? 0 : -1;
+    if (ret == 0) {
+        rcptProt[4] = 0x20u;
+        (void)XMEMCPY(&rcptProt[5], ephemCose, ephemCoseLen);
+        rcptProtLen += 1u;
+        ret = wc_ecc_export_public_raw(recipientEcc, rx, &rxLen, ry, &ryLen);
+    }
+    if (ret == 0) {
+        ret = wolfCose_EcdhEsDirectRecv(WOLFCOSE_ALG_ECDH_ES_HKDF_256,
+            ephemKey, rx, ry, (size_t)rxLen, WOLFCOSE_ALG_A128GCM,
+            sizeof(cek), rcptProt, rcptProtLen, kdfCtx, sizeof(kdfCtx),
+            cek, sizeof(cek));
+    }
+    if (ret == 0) {
+        (void)wc_CBOR_EncoderInit(&enc, encStruct, sizeof(encStruct));
+        ret = wc_CBOR_EncodeArrayStart(&enc, 3u);
+        ret |= wc_CBOR_EncodeTstr(&enc, encCtx, sizeof(encCtx));
+        ret |= wc_CBOR_EncodeBstr(&enc, bodyProt, sizeof(bodyProt));
+        ret |= wc_CBOR_EncodeBstr(&enc, NULL, 0u);
+    }
+    if (ret == 0) {
+        ret = wc_AesInit(&aes, NULL, INVALID_DEVID);
+        if (ret == 0) {
+            ret = wc_AesGcmSetKey(&aes, cek, (word32)sizeof(cek));
+            if (ret == 0) {
+                ret = wc_AesGcmEncrypt(&aes, ct, payload,
+                    (word32)sizeof(payload), iv, (word32)sizeof(iv),
+                    &ct[sizeof(payload)], 16u, encStruct, (word32)enc.idx);
+            }
+            wc_AesFree(&aes);
+        }
+    }
+    if (ret == 0) {
+        (void)wc_CBOR_EncoderInit(&enc, msg, msgSz);
+        ret = wc_CBOR_EncodeTag(&enc, WOLFCOSE_TAG_ENCRYPT);
+        ret |= wc_CBOR_EncodeArrayStart(&enc, 4u);
+        ret |= wc_CBOR_EncodeBstr(&enc, bodyProt, sizeof(bodyProt));
+        ret |= wc_CBOR_EncodeMapStart(&enc, 1u);
+        ret |= wc_CBOR_EncodeUint(&enc, WOLFCOSE_HDR_IV);
+        ret |= wc_CBOR_EncodeBstr(&enc, iv, sizeof(iv));
+        ret |= wc_CBOR_EncodeBstr(&enc, ct, sizeof(ct));
+        ret |= wc_CBOR_EncodeArrayStart(&enc, 1u);
+        ret |= wc_CBOR_EncodeArrayStart(&enc, 3u);
+        ret |= wc_CBOR_EncodeBstr(&enc, rcptProt, rcptProtLen);
+        ret |= wc_CBOR_EncodeMapStart(&enc, (dupUnprotected != 0) ? 1u : 0u);
+    }
+    if ((ret == 0) && (dupUnprotected != 0)) {
+        ret = wc_CBOR_EncodeInt(&enc, WOLFCOSE_HDR_EPHEMERAL_KEY);
+        if ((ret == 0) && (enc.idx + ephemCoseLen <= msgSz)) {
+            (void)XMEMCPY(&msg[enc.idx], ephemCose, ephemCoseLen);
+            enc.idx += ephemCoseLen;
+        }
+        else {
+            ret = -1;
+        }
+    }
+    if (ret == 0) {
+        ret = wc_CBOR_EncodeBstr(&enc, NULL, 0u);
+        *msgLen = enc.idx;
+    }
+    wolfCose_ForceZero(cek, sizeof(cek));
+    return ret;
+}
+
+/* RFC 9052 Section 3: a header parameter may sit in either bucket, and the
+ * protected one is checked first. */
+static void test_cose_encrypt_ecdh_es_protected_ephemeral(void)
+{
+    WOLFCOSE_KEY recipientKey;
+    WOLFCOSE_KEY ephemKey;
+    WOLFCOSE_RECIPIENT recipient;
+    WOLFCOSE_HDR hdr;
+    ecc_key recipientEcc;
+    ecc_key ephemEcc;
+    WC_RNG rng;
+    uint8_t ephemCose[128];
+    size_t ephemCoseLen = 0u;
+    uint8_t msg[512];
+    size_t msgLen = 0u;
+    uint8_t scratch[1024];
+    uint8_t plaintext[64];
+    size_t plaintextLen = 0u;
+    int rngInit = 0;
+    int recipientInit = 0;
+    int ephemInit = 0;
+    int ret;
+
+    TEST_LOG("  [Encrypt ECDH-ES protected ephemeral key]\n");
+
+    (void)wc_CoseKey_Init(&ephemKey);
+    (void)wc_CoseKey_Init(&recipientKey);
+    ret = wc_InitRng(&rng);
+    if (ret == 0) {
+        rngInit = 1;
+        ret = wc_ecc_init(&recipientEcc);
+    }
+    if (ret == 0) {
+        recipientInit = 1;
+        ret = wc_ecc_make_key(&rng, 32, &recipientEcc);
+    }
+    if (ret == 0) {
+        ret = wc_ecc_init(&ephemEcc);
+    }
+    if (ret == 0) {
+        ephemInit = 1;
+        ret = wc_ecc_make_key(&rng, 32, &ephemEcc);
+    }
+    if (ret == 0) {
+        ret = wc_CoseKey_SetEcc(&ephemKey, WOLFCOSE_CRV_P256, &ephemEcc);
+    }
+    if (ret == 0) {
+        ret = wc_CoseKey_Encode_ex(&ephemKey, ephemCose, sizeof(ephemCose),
+                                   &ephemCoseLen, WOLFCOSE_KEY_PUBLIC_ONLY);
+    }
+    if (ret == 0) {
+        ret = wc_CoseKey_SetEcc(&recipientKey, WOLFCOSE_CRV_P256,
+                                &recipientEcc);
+    }
+    if (ret == 0) {
+        ret = test_ecdh_protected_ephemeral_msg(ephemCose, ephemCoseLen,
+            &ephemKey, &recipientEcc, 0, msg, sizeof(msg), &msgLen);
+    }
+    TEST_ASSERT(ret == 0, "ecdh-es protected ephemeral setup");
+
+    recipient.algId = WOLFCOSE_ALG_ECDH_ES_HKDF_256;
+    recipient.key = &recipientKey;
+    recipient.kid = NULL;
+    recipient.kidLen = 0u;
+    if (ret == 0) {
+        ret = wc_CoseEncrypt_Decrypt(&recipient, 0, msg, msgLen, NULL, 0,
+            NULL, 0, scratch, sizeof(scratch), &hdr, plaintext,
+            sizeof(plaintext), &plaintextLen);
+        TEST_ASSERT((ret == WOLFCOSE_SUCCESS) && (plaintextLen == 4u) &&
+                    (XMEMCMP(plaintext, "prot", 4u) == 0),
+                    "ecdh-es reads the ephemeral key from the protected bucket");
+        ret = test_ecdh_protected_ephemeral_msg(ephemCose, ephemCoseLen,
+            &ephemKey, &recipientEcc, 1, msg, sizeof(msg), &msgLen);
+        TEST_ASSERT(ret == 0, "ecdh-es duplicate ephemeral setup");
+    }
+    if (ret == 0) {
+        ret = wc_CoseEncrypt_Decrypt(&recipient, 0, msg, msgLen, NULL, 0,
+            NULL, 0, scratch, sizeof(scratch), &hdr, plaintext,
+            sizeof(plaintext), &plaintextLen);
+        TEST_ASSERT(ret == WOLFCOSE_E_CBOR_MALFORMED,
+                    "ecdh-es rejects an ephemeral key in both buckets");
+    }
+
+    wc_CoseKey_Free(&recipientKey);
+    wc_CoseKey_Free(&ephemKey);
+    if (ephemInit != 0) {
+        (void)wc_ecc_free(&ephemEcc);
+    }
+    if (recipientInit != 0) {
+        (void)wc_ecc_free(&recipientEcc);
+    }
+    if (rngInit != 0) {
+        (void)wc_FreeRng(&rng);
+    }
+}
+#endif
+
 /* ----- COSE_Mac Multi-Recipient Tests (RFC 9052 Section 6.1) ----- */
 #if defined(WOLFCOSE_MAC) && defined(WOLFCOSE_HAVE_HMAC256)
 static void test_cose_mac_multi_recipient(void)
@@ -32074,6 +32269,13 @@ int test_cose(void)
 #ifdef WOLFCOSE_HAVE_EDDSA
     test_cose_sign_mixed_algorithms();
 #endif
+#endif
+
+#if defined(WOLFCOSE_ENCRYPT) && defined(WOLFCOSE_ECDH_ES_DIRECT) && \
+    defined(WOLFCOSE_HAVE_ES256) && defined(HAVE_HKDF) && \
+    defined(WOLFCOSE_HAVE_AESGCM) && defined(WOLFCOSE_KEY_ENCODE) && \
+    defined(WOLFCOSE_ENCRYPT_DECRYPT)
+    test_cose_encrypt_ecdh_es_protected_ephemeral();
 #endif
 
     /* Multi-recipient encryption tests */
