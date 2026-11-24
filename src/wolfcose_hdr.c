@@ -166,6 +166,7 @@ static int wolfCose_TextLabelEquals(const uint8_t* encoded,
     uint8_t ai;
     uint64_t textLen = 0u;
     size_t headLen = 0u;
+    size_t room;
     size_t i;
     int equal = 0;
     int valid = 1;
@@ -201,7 +202,8 @@ static int wolfCose_TextLabelEquals(const uint8_t* encoded,
         valid = 0;
     }
 
-    if ((valid != 0) && (textLen > (uint64_t)(SIZE_MAX - headLen))) {
+    room = SIZE_MAX - headLen;
+    if ((valid != 0) && (textLen > (uint64_t)room)) {
         valid = 0;
     }
 
