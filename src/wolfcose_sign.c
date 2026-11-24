@@ -273,7 +273,8 @@ int wc_CoseSign_Sign(const WOLFCOSE_SIGNATURE* signers, size_t signerCount,
 #endif
 #ifdef WOLFCOSE_HAVE_ECDSA
         else if (wolfCose_AlgIsEcdsa(signers[i].algId) != 0) {
-            if (signerKey->kty != WOLFCOSE_KTY_EC2) {
+            if ((signerKey->kty != WOLFCOSE_KTY_EC2) ||
+                (signerKey->attachedType != WOLFCOSE_ATT_ECC)) {
                 ret = WOLFCOSE_E_COSE_KEY_TYPE;
             }
             else if (wolfCose_AlgCheckCrv(signers[i].algId,

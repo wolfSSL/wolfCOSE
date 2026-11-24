@@ -1128,6 +1128,20 @@ static void test_cose_sign1_ecc(const char* label, int32_t alg, int32_t crv,
                     memcmp(hdr.kid, kid, hdr.kidLen) == 0,
                     "sign1 ecc hdr kid");
     }
+    if (ret == 0) {
+        static uint8_t mismatchOut[512];
+        WOLFCOSE_KEY mismatched = signKey;
+        size_t mismatchLen = 0;
+
+        mismatched.attachedType = WOLFCOSE_ATT_NONE;
+        ret = wc_CoseSign1_Sign(&mismatched, alg, NULL, 0,
+            payload, sizeof(payload) - 1, NULL, 0, NULL, 0,
+            scratch, sizeof(scratch), mismatchOut, sizeof(mismatchOut),
+            &mismatchLen, &rng);
+        TEST_ASSERT(ret == WOLFCOSE_E_COSE_KEY_TYPE,
+                    "sign1 ecc sign requires an attached ECC key");
+        ret = 0;
+    }
 
     if (ret == 0) {
         /* Wrong key should fail */
@@ -10621,6 +10635,23 @@ static void test_cose_sign_multi_signer(void)
         out, sizeof(out), &outLen,
         &rng);
     TEST_ASSERT(ret == 0, "sign multi create");
+    if (ret == 0) {
+        static uint8_t mismatchOut[512];
+        WOLFCOSE_SIGNATURE mismatchSigners[2];
+        WOLFCOSE_KEY mismatched = key2;
+        size_t mismatchLen = 0;
+
+        mismatched.attachedType = WOLFCOSE_ATT_NONE;
+        mismatchSigners[0] = signers[0];
+        mismatchSigners[1] = signers[1];
+        mismatchSigners[1].key = &mismatched;
+        ret = wc_CoseSign_Sign(mismatchSigners, 2,
+            payload, sizeof(payload) - 1, NULL, 0, NULL, 0,
+            scratch, sizeof(scratch), mismatchOut, sizeof(mismatchOut),
+            &mismatchLen, &rng);
+        TEST_ASSERT(ret == WOLFCOSE_E_COSE_KEY_TYPE,
+                    "sign multi requires an attached ECC key");
+    }
 
     /* Verify first signer */
     memset(&hdr, 0, sizeof(hdr));
