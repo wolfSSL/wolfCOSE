@@ -730,7 +730,8 @@ static int wolfCose_CounterSignTbs(WOLFCOSE_KEY* key, int32_t alg,
         int digestSz = 0;
         size_t coordSz = 0u;
 
-        if (key->kty != WOLFCOSE_KTY_EC2) {
+        if ((key->kty != WOLFCOSE_KTY_EC2) ||
+            (key->attachedType != WOLFCOSE_ATT_ECC)) {
             ret = WOLFCOSE_E_COSE_KEY_TYPE;
         }
         /* Each ECDSA alg is bound to one curve. */
@@ -782,7 +783,8 @@ static int wolfCose_CounterSignTbs(WOLFCOSE_KEY* key, int32_t alg,
 #ifdef WOLFCOSE_HAVE_EDDSA
         if ((ret == WOLFCOSE_SUCCESS) &&
             (key->crv == WOLFCOSE_CRV_ED25519)) {
-            if (key->key.ed25519 == NULL) {
+            if ((key->attachedType != WOLFCOSE_ATT_ED25519) ||
+                (key->key.ed25519 == NULL)) {
                 ret = WOLFCOSE_E_COSE_KEY_TYPE;
             }
             else {
@@ -800,7 +802,8 @@ static int wolfCose_CounterSignTbs(WOLFCOSE_KEY* key, int32_t alg,
 #ifdef WOLFCOSE_HAVE_ED448
         if ((ret == WOLFCOSE_SUCCESS) &&
             (key->crv == WOLFCOSE_CRV_ED448)) {
-            if (key->key.ed448 == NULL) {
+            if ((key->attachedType != WOLFCOSE_ATT_ED448) ||
+                (key->key.ed448 == NULL)) {
                 ret = WOLFCOSE_E_COSE_KEY_TYPE;
             }
             else {

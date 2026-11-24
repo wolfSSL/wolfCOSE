@@ -141,6 +141,26 @@ static int test_cose_countersign_roundtrip(WOLFCOSE_KEY* signKey,
         TEST_ASSERT(ret == WOLFCOSE_SUCCESS && hdr.alg == alg,
                     "algorithm countersignature verification");
     }
+    if ((ret == WOLFCOSE_SUCCESS) &&
+        ((signKey->attachedType == WOLFCOSE_ATT_ECC) ||
+         (signKey->attachedType == WOLFCOSE_ATT_ED25519) ||
+         (signKey->attachedType == WOLFCOSE_ATT_ED448))) {
+        WOLFCOSE_COUNTERSIGNATURE mismatchSigner = counterSigner;
+        WOLFCOSE_KEY mismatched = *signKey;
+        size_t mismatchLen = 0u;
+        int mismatchRet;
+
+        mismatched.attachedType = WOLFCOSE_ATT_NONE;
+        mismatchSigner.key = &mismatched;
+        mismatchRet = wc_Cose_AddCounterSignature(&mismatchSigner,
+            target, sizeof(target), NULL, 0u, NULL, 0u,
+            scratch, sizeof(scratch), out, sizeof(out), &mismatchLen, rng);
+        TEST_ASSERT(mismatchRet == WOLFCOSE_E_COSE_KEY_TYPE,
+                    "countersignature sign requires a matching attached key");
+        ret = wc_Cose_AddCounterSignature(&counterSigner,
+            target, sizeof(target), NULL, 0u, NULL, 0u,
+            scratch, sizeof(scratch), out, sizeof(out), &outLen, rng);
+    }
     if ((ret == WOLFCOSE_SUCCESS) && (verifyKey->kty == WOLFCOSE_KTY_EC2) &&
         (verifyKey->attachedType == WOLFCOSE_ATT_ECC)) {
         WOLFCOSE_KEY mismatched = *verifyKey;
