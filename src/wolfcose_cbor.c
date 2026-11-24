@@ -265,6 +265,7 @@ int wolfCose_CBOR_DecodeHead_ex(WOLFCOSE_CBOR_CTX* ctx,
     int ret;
     uint8_t ib;
     uint8_t ai;
+    size_t remaining;
 
     if ((ctx == NULL) || (ctx->cbuf == NULL) || (item == NULL) ||
         (WOLFCOSE_COSE_DECODE_FLAGS_VALID(decodeFlags) == 0)) {
@@ -361,7 +362,8 @@ int wolfCose_CBOR_DecodeHead_ex(WOLFCOSE_CBOR_CTX* ctx,
         if (ret == WOLFCOSE_SUCCESS) {
             if ((item->majorType == WOLFCOSE_CBOR_BSTR) ||
                 (item->majorType == WOLFCOSE_CBOR_TSTR)) {
-                if (item->val > (uint64_t)(ctx->bufSz - ctx->idx)) {
+                remaining = ctx->bufSz - ctx->idx;
+                if (item->val > (uint64_t)remaining) {
                     ret = WOLFCOSE_E_CBOR_MALFORMED;
                 }
                 else {
