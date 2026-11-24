@@ -2652,6 +2652,9 @@ int wc_CoseKey_Decode(WOLFCOSE_KEY* key, const uint8_t* in, size_t inSz)
                     ret = WOLFCOSE_E_COSE_BAD_HDR;
                 }
                 else {
+#if defined(WC_MLDSA_CACHE_PRIV_VECTORS)
+                    wolfCose_MlDsaWipePrivVectors(key->key.mldsa);
+#endif
                     ret = wc_MlDsaKey_SetParams(key->key.mldsa, dlLevel);
                     if (ret != 0) {
                         ret = WOLFCOSE_E_CRYPTO;

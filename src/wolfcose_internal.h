@@ -853,6 +853,11 @@ WOLFCOSE_LOCAL int wolfCose_BuildEncStructure(
 #endif
 
 #if defined(WOLFCOSE_HAVE_MLDSA) && defined(WOLFCOSE_KEY_DECODE) && \
+    defined(WC_MLDSA_CACHE_PRIV_VECTORS)
+WOLFCOSE_LOCAL void wolfCose_MlDsaWipePrivVectors(wc_MlDsaKey* key);
+#endif
+
+#if defined(WOLFCOSE_HAVE_MLDSA) && defined(WOLFCOSE_KEY_DECODE) && \
     !defined(WOLFSSL_MLDSA_NO_MAKE_KEY) && \
     !defined(WOLFSSL_MLDSA_ASSIGN_KEY)
 /* MlDsaImportRollback -- defined in wolfcose_util.c */

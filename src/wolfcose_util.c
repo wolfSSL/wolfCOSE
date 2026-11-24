@@ -90,6 +90,26 @@ WOLFCOSE_LOCAL void wolfCose_ForceZero(void* mem, size_t len)
 }
 
 #if defined(WOLFCOSE_HAVE_MLDSA) && defined(WOLFCOSE_KEY_DECODE) && \
+    defined(WC_MLDSA_CACHE_PRIV_VECTORS)
+/* Older wolfSSL releases free the cached s1/s2/t0 allocation unwiped in
+ * SetParams, so scrub it first; a failed SetParams then rebuilds the cache. */
+void wolfCose_MlDsaWipePrivVectors(wc_MlDsaKey* key)
+{
+#if defined(WC_MLDSA_FIXED_ARRAY)
+    (void)wolfCose_ForceZero(key->s1, sizeof(key->s1));
+    (void)wolfCose_ForceZero(key->s2, sizeof(key->s2));
+    (void)wolfCose_ForceZero(key->t0, sizeof(key->t0));
+#else
+    if ((key->s1 != NULL) && (key->params != NULL)) {
+        (void)wolfCose_ForceZero(key->s1, (size_t)key->params->s1Sz +
+            (2u * (size_t)key->params->s2Sz));
+    }
+#endif
+    key->privVecsSet = 0u;
+}
+#endif
+
+#if defined(WOLFCOSE_HAVE_MLDSA) && defined(WOLFCOSE_KEY_DECODE) && \
     !defined(WOLFSSL_MLDSA_NO_MAKE_KEY) && \
     !defined(WOLFSSL_MLDSA_ASSIGN_KEY)
 /* Clear a failed software import without freeing the caller-owned key object.
@@ -106,11 +126,8 @@ void wolfCose_MlDsaImportRollback(wc_MlDsaKey* key, byte level)
 #else
     (void)wolfCose_ForceZero(key->k, sizeof(key->k));
 #endif
-#if defined(WC_MLDSA_FIXED_ARRAY) && \
-    defined(WC_MLDSA_CACHE_PRIV_VECTORS)
-    (void)wolfCose_ForceZero(key->s1, sizeof(key->s1));
-    (void)wolfCose_ForceZero(key->s2, sizeof(key->s2));
-    (void)wolfCose_ForceZero(key->t0, sizeof(key->t0));
+#if defined(WC_MLDSA_CACHE_PRIV_VECTORS)
+    wolfCose_MlDsaWipePrivVectors(key);
 #endif
 #ifndef USE_INTEL_SPEEDUP
     wc_Shake256_Free(&key->shake);

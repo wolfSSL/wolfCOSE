@@ -14163,12 +14163,19 @@ static void test_cose_encrypt_direct_multi_key_alg_mismatch(void)
 #ifdef WOLFCOSE_TEST_ZEROIZE_HOOK
 static size_t g_zeroizeLens[256];
 static size_t g_zeroizeCount = 0;
+static uintptr_t g_zeroizeWatchAddr = 0u;
+static size_t g_zeroizeWatchLen = 0u;
+static int g_zeroizeWatchHit = 0;
 
 /* Called from wolfCose_ForceZero in the zeroize-hook build; records the length
  * of every scrub so a test can assert a specific call site ran. */
 void wolfCose_TestZeroizeRecord(const void* mem, size_t len)
 {
-    (void)mem;
+    /* Compare addresses as integers, which stay valid after a free. */
+    if ((g_zeroizeWatchAddr != 0u) && ((uintptr_t)mem == g_zeroizeWatchAddr) &&
+        (len == g_zeroizeWatchLen)) {
+        g_zeroizeWatchHit = 1;
+    }
     if (g_zeroizeCount < (sizeof(g_zeroizeLens) / sizeof(g_zeroizeLens[0]))) {
         g_zeroizeLens[g_zeroizeCount] = len;
         g_zeroizeCount++;
@@ -14203,7 +14210,114 @@ static size_t wolfCose_TestZeroizeCountLen(size_t len)
     }
     return count;
 }
+
+#if defined(WOLFCOSE_HAVE_MLDSA) && defined(WOLFCOSE_KEY_DECODE) && \
+    defined(WOLFCOSE_KEY_ENCODE) && defined(WC_MLDSA_CACHE_PRIV_VECTORS) && \
+    defined(WOLFCOSE_SIGN1_SIGN) && defined(WOLFCOSE_SIGN1_VERIFY)
+static void wolfCose_TestZeroizeWatch(const void* mem, size_t len)
+{
+    g_zeroizeWatchAddr = (uintptr_t)mem;
+    g_zeroizeWatchLen = len;
+    g_zeroizeWatchHit = 0;
+}
+#endif
 #endif /* WOLFCOSE_TEST_ZEROIZE_HOOK */
+
+#if defined(WOLFCOSE_HAVE_MLDSA) && defined(WOLFCOSE_KEY_DECODE) && \
+    defined(WOLFCOSE_KEY_ENCODE) && defined(WC_MLDSA_CACHE_PRIV_VECTORS) && \
+    defined(WOLFCOSE_SIGN1_SIGN) && defined(WOLFCOSE_SIGN1_VERIFY)
+/* Wiping the ML-DSA private-vector cache leaves the key able to sign, and a
+ * COSE_Key decode into the key scrubs the cache before wolfCrypt frees it. */
+static void test_cose_mldsa_cache_wipe(void)
+{
+    static wc_MlDsaKey dlKey;
+    static uint8_t scratch[8192];
+    static uint8_t out[8192];
+    static uint8_t keyBuf[2048];
+    static const uint8_t payload[] = { 0x6Du, 0x6Cu };
+    WOLFCOSE_KEY coseKey;
+    WOLFCOSE_HDR hdr;
+    WC_RNG rng;
+    const uint8_t* dec = NULL;
+    size_t decLen = 0u;
+    size_t outLen = 0u;
+    int rngInit = 0;
+    int dlInit = 0;
+    int ret;
+#if defined(WOLFCOSE_TEST_ZEROIZE_HOOK)
+    WOLFCOSE_KEY decodeKey;
+    size_t keyLen = 0u;
+#endif
+
+    TEST_LOG("  [ML-DSA cached vector wipe]\n");
+    (void)wc_CoseKey_Init(&coseKey);
+    ret = wc_InitRng(&rng);
+    if (ret == 0) {
+        rngInit = 1;
+        ret = wc_MlDsaKey_Init(&dlKey, NULL, INVALID_DEVID);
+    }
+    if (ret == 0) {
+        dlInit = 1;
+        ret = wc_MlDsaKey_SetParams(&dlKey, WC_ML_DSA_44);
+    }
+    if (ret == 0) {
+        ret = wc_MlDsaKey_MakeKey(&dlKey, &rng);
+    }
+    if (ret == 0) {
+        ret = wc_CoseKey_SetMlDsa(&coseKey, WOLFCOSE_ALG_ML_DSA_44, &dlKey);
+    }
+    if (ret == 0) {
+        ret = wc_CoseSign1_Sign(&coseKey, WOLFCOSE_ALG_ML_DSA_44, NULL, 0,
+            payload, sizeof(payload), NULL, 0, NULL, 0, scratch,
+            sizeof(scratch), out, sizeof(out), &outLen, &rng);
+    }
+    TEST_ASSERT(ret == 0, "ml-dsa cache setup");
+    if (ret == 0) {
+        wolfCose_MlDsaWipePrivVectors(&dlKey);
+        ret = wc_CoseSign1_Sign(&coseKey, WOLFCOSE_ALG_ML_DSA_44, NULL, 0,
+            payload, sizeof(payload), NULL, 0, NULL, 0, scratch,
+            sizeof(scratch), out, sizeof(out), &outLen, &rng);
+        if (ret == 0) {
+            ret = wc_CoseSign1_Verify(&coseKey, out, outLen, NULL, 0, NULL, 0,
+                scratch, sizeof(scratch), &hdr, &dec, &decLen);
+        }
+        TEST_ASSERT(ret == 0, "ml-dsa key signs after a cache wipe");
+    }
+#if defined(WOLFCOSE_TEST_ZEROIZE_HOOK)
+    if (ret == 0) {
+        ret = wc_CoseKey_Encode_ex(&coseKey, keyBuf, sizeof(keyBuf), &keyLen,
+                                   WOLFCOSE_KEY_PUBLIC_ONLY);
+        TEST_ASSERT(ret == 0, "ml-dsa cache public key encode");
+    }
+    if (ret == 0) {
+#if defined(WC_MLDSA_FIXED_ARRAY)
+        wolfCose_TestZeroizeWatch(dlKey.s1, sizeof(dlKey.s1));
+#else
+        wolfCose_TestZeroizeWatch(dlKey.s1, (size_t)dlKey.params->s1Sz +
+            (2u * (size_t)dlKey.params->s2Sz));
+#endif
+        (void)wc_CoseKey_Init(&decodeKey);
+        ret = wc_CoseKey_SetMlDsa(&decodeKey, WOLFCOSE_ALG_ML_DSA_44, &dlKey);
+        if (ret == 0) {
+            ret = wc_CoseKey_Decode(&decodeKey, keyBuf, keyLen);
+        }
+        TEST_ASSERT((ret == 0) && (g_zeroizeWatchHit != 0),
+                    "ml-dsa decode wipes the cached vectors");
+        wolfCose_TestZeroizeWatch(NULL, 0u);
+        wc_CoseKey_Free(&decodeKey);
+    }
+#else
+    (void)keyBuf;
+#endif
+    wc_CoseKey_Free(&coseKey);
+    if (dlInit != 0) {
+        (void)wc_MlDsaKey_Free(&dlKey);
+    }
+    if (rngInit != 0) {
+        (void)wc_FreeRng(&rng);
+    }
+}
+#endif
 
 #if defined(WOLFCOSE_TEST_ZEROIZE_HOOK) && defined(WOLFCOSE_KEY_WRAP) && \
     defined(WOLFCOSE_HAVE_AESGCM) && defined(WOLFCOSE_ENCRYPT_ENCRYPT) && \
@@ -31568,6 +31682,11 @@ int test_cose(void)
     test_cose_sign1_ml_dsa("ML-DSA-65", WOLFCOSE_ALG_ML_DSA_65, WC_ML_DSA_65);
     test_cose_sign1_ml_dsa("ML-DSA-87", WOLFCOSE_ALG_ML_DSA_87, WC_ML_DSA_87);
     test_cose_sign1_ml_dsa_level_mismatch();
+#endif
+#if defined(WOLFCOSE_HAVE_MLDSA) && defined(WOLFCOSE_KEY_DECODE) && \
+    defined(WOLFCOSE_KEY_ENCODE) && defined(WC_MLDSA_CACHE_PRIV_VECTORS) && \
+    defined(WOLFCOSE_SIGN1_SIGN) && defined(WOLFCOSE_SIGN1_VERIFY)
+    test_cose_mldsa_cache_wipe();
 #endif
 
     /* HSS/LMS signature tests (RFC 8778) */
