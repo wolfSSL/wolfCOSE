@@ -485,7 +485,7 @@ wolfSSL release.
 | Define | Description | Default |
 |--------|-------------|---------|
 | `WOLFCOSE_MAX_SCRATCH_SZ` | Scratch buffer size for Sig_structure/Enc_structure | 512 (1024 with RSA-PSS countersigning) |
-| `WOLFCOSE_PROTECTED_HDR_MAX` | Max protected header size | 64 |
+| `WOLFCOSE_PROTECTED_HDR_MAX` | Max protected header size; an HPKE-0-KE recipient's encoded `{1: alg, 4: kid}` map must also fit (a 57-byte kid at the default), and wolfCrypt's `MAX_HPKE_LABEL_SZ` can limit it further | 64 |
 | `WOLFCOSE_CBOR_MAX_DEPTH` | Max CBOR nesting depth | 8 |
 | `WOLFCOSE_MIN_BUFFERS` | Trim the working set to the minimum that fits the enabled algorithms | - |
 

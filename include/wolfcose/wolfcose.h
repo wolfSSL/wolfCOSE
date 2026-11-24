@@ -1638,7 +1638,10 @@ WOLFCOSE_API int wc_CoseSign_Verify(const WOLFCOSE_KEY* verifyKey,
  * Direct mode uses a pre-shared content encryption key (CEK). AES Key Wrap
  * and HPKE generate one CEK and protect it separately for each recipient.
  * ECDH-ES derives the CEK for one recipient and puts the ephemeral public key
- * in the unprotected header.
+ * in the unprotected header. An HPKE-0-KE recipient's kid is protected, so its
+ * encoded {1: alg, 4: kid} map must fit in WOLFCOSE_PROTECTED_HDR_MAX bytes
+ * (a 57-byte kid at the default of 64); a longer kid returns
+ * WOLFCOSE_E_INVALID_ARG. wolfCrypt's MAX_HPKE_LABEL_SZ can limit it further.
  *
  * \param recipients       Array of WOLFCOSE_RECIPIENT with keys.
  * \param recipientCount   Number of recipients (must be >= 1).

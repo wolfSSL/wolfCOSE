@@ -615,6 +615,10 @@ int wc_CoseEncrypt_Encrypt(const WOLFCOSE_RECIPIENT* recipients,
                 recipients[i].kid, recipients[i].kidLen,
                 recipientProtectedBuf, sizeof(recipientProtectedBuf),
                 &recipientProtectedLen);
+            /* The fixed header buffer, not out, limits the kid here. */
+            if (ret == WOLFCOSE_E_BUFFER_TOO_SMALL) {
+                ret = WOLFCOSE_E_INVALID_ARG;
+            }
             if (ret == WOLFCOSE_SUCCESS) {
                 ret = wolfCose_Hpke0BuildRecipientInfo(contentAlgId,
                     recipientProtectedBuf, recipientProtectedLen,

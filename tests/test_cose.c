@@ -13220,6 +13220,26 @@ static void test_cose_hpke_encrypt0_draft_vector(void)
 
 #if defined(WOLFCOSE_HPKE_0_KE_ENCRYPT) && \
     defined(WOLFCOSE_HPKE_0_KE_DECRYPT)
+/* Largest kid whose {1: 46, 4: kid} recipient header fits the protected limit. */
+static size_t test_hpke_ke_max_kid(void)
+{
+    size_t kidLen = WOLFCOSE_PROTECTED_HDR_MAX;
+    size_t head;
+    int fits = 0;
+
+    while ((kidLen > 0u) && (fits == 0)) {
+        head = (kidLen < 24u) ? 1u : ((kidLen <= 0xFFu) ? 2u :
+               ((kidLen <= 0xFFFFu) ? 3u : 5u));
+        if ((5u + head + kidLen) <= WOLFCOSE_PROTECTED_HDR_MAX) {
+            fits = 1;
+        }
+        else {
+            kidLen--;
+        }
+    }
+    return kidLen;
+}
+
 static void test_cose_hpke_key_encryption(void)
 {
     WOLFCOSE_KEY recipientKey1;
@@ -13381,6 +13401,61 @@ static void test_cose_hpke_key_encryption(void)
         TEST_ASSERT((plaintextLen == (sizeof(payload) - 1u)) &&
                     (memcmp(plaintext, payload, plaintextLen) == 0),
                     "hpke ke recipient 2 payload matches");
+    }
+    if (ret == WOLFCOSE_SUCCESS) {
+        static uint8_t longKid[WOLFCOSE_PROTECTED_HDR_MAX];
+        static uint8_t longScratch[WOLFCOSE_PROTECTED_HDR_MAX + 512u];
+        static uint8_t longOut[WOLFCOSE_PROTECTED_HDR_MAX + 512u];
+        WOLFCOSE_RECIPIENT longRecipient = recipients[0];
+        size_t longLen = 0u;
+        int longRet;
+        /* With no room for a kid byte, the longest form omits the kid. */
+        const uint8_t* maxKid = (test_hpke_ke_max_kid() == 0u) ? NULL :
+            longKid;
+
+        (void)XMEMSET(longKid, 0x6Bu, sizeof(longKid));
+        longRet = wolfCose_Hpke0EncodeRecipientProtectedHdr(
+            WOLFCOSE_ALG_HPKE_0_KE, maxKid, test_hpke_ke_max_kid(),
+            longScratch, WOLFCOSE_PROTECTED_HDR_MAX, &longLen);
+        TEST_ASSERT((longRet == WOLFCOSE_SUCCESS) &&
+                    (longLen <= WOLFCOSE_PROTECTED_HDR_MAX),
+                    "hpke ke longest kid header fits the limit");
+        longRet = wolfCose_Hpke0EncodeRecipientProtectedHdr(
+            WOLFCOSE_ALG_HPKE_0_KE, longKid, test_hpke_ke_max_kid() + 1u,
+            longScratch, WOLFCOSE_PROTECTED_HDR_MAX, &longLen);
+        TEST_ASSERT(longRet == WOLFCOSE_E_BUFFER_TOO_SMALL,
+                    "hpke ke one more kid byte overflows the limit");
+        longRecipient.kid = maxKid;
+        longRecipient.kidLen = test_hpke_ke_max_kid();
+        recipientKey1.hasPrivate = 0u;
+        longRet = wc_CoseEncrypt_Encrypt(&longRecipient, 1,
+            WOLFCOSE_ALG_A128GCM, iv, sizeof(iv),
+            payload, sizeof(payload) - 1u, NULL, 0u, NULL, 0u,
+            longScratch, sizeof(longScratch), longOut, sizeof(longOut), &longLen,
+            &rng);
+        recipientKey1.hasPrivate = 1u;
+        if (longRet == WOLFCOSE_SUCCESS) {
+            longRet = wc_CoseEncrypt_Decrypt(&longRecipient, 0, longOut,
+                longLen, NULL, 0u, NULL, 0u, longScratch, sizeof(longScratch), &hdr,
+                plaintext, sizeof(plaintext), &plaintextLen);
+        }
+#if defined(MAX_HPKE_LABEL_SZ) && \
+    ((WOLFCOSE_PROTECTED_HDR_MAX + 64) <= MAX_HPKE_LABEL_SZ)
+        /* HPKE labels the info wrapping this header with under 64 bytes. */
+        TEST_ASSERT(longRet == WOLFCOSE_SUCCESS,
+                    "hpke ke longest supported kid round-trips");
+#endif
+        longRecipient.kid = longKid;
+        longRecipient.kidLen = test_hpke_ke_max_kid() + 1u;
+        recipientKey1.hasPrivate = 0u;
+        longRet = wc_CoseEncrypt_Encrypt(&longRecipient, 1,
+            WOLFCOSE_ALG_A128GCM, iv, sizeof(iv),
+            payload, sizeof(payload) - 1u, NULL, 0u, NULL, 0u,
+            longScratch, sizeof(longScratch), longOut, sizeof(longOut), &longLen,
+            &rng);
+        recipientKey1.hasPrivate = 1u;
+        TEST_ASSERT(longRet == WOLFCOSE_E_INVALID_ARG,
+                    "hpke ke oversized kid is an argument error");
     }
     if (ret == WOLFCOSE_SUCCESS) {
         wrongRecipient.algId = WOLFCOSE_ALG_HPKE_0_KE;
