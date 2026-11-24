@@ -23,6 +23,8 @@
     #error "P-256-only receiver must not claim RFC 9783 #tfm conformance"
 #endif
 
+int test_eat_psa_curve_gates(void);
+
 int test_eat_psa_curve_gates(void)
 {
     return 0;

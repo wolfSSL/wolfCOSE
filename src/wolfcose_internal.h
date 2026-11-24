@@ -70,6 +70,11 @@ extern "C" {
  * public WOLFSSL_API symbol in v5.8.4). Definition lives in
  * wolfcose_util.c; scripts/check_force_zero.sh checks it survives -O3. */
 WOLFCOSE_LOCAL void wolfCose_ForceZero(void* mem, size_t len);
+#ifdef WOLFCOSE_TEST_ZEROIZE_HOOK
+/* Test build records every scrub (pointer, length) so unit tests can assert a
+ * given call site ran. Defined by the test translation unit. */
+void wolfCose_TestZeroizeRecord(const void* mem, size_t len);
+#endif
 
 /* ----- Big-endian load/store helpers (bit-shift only, no platform dependencies) ----- */
 
