@@ -1,3 +1,26 @@
+# wolfCOSE (unreleased)
+
+## New Feature Additions
+
+* Added C509 (CBOR-encoded X.509, draft-ietf-cose-cbor-encoded-cert) certificate
+  decode and verify as an opt-in module (`make C509=1`, `WOLFCOSE_ENABLE_C509`).
+  The `wc_CoseC509_*` API is decode/verify only: `wc_CoseC509_GetPubKey` extracts
+  the subject public key (Ed25519, Ed448, secp256r1/384r1/521r1, brainpool
+  P256r1/384r1/512r1, and the RSA modulus; compressed EC points are decompressed
+  with `HAVE_COMP_KEY`), `wc_CoseC509_Verify` / `wc_CoseC509_VerifyEx` check the
+  issuer signature, and `wc_CoseC509_ToDer` reconstructs the DER X.509
+  certificate from a type-3 C509. Both C509 certificate types verify - type 2
+  (natively signed) over the CBOR TBSCertificate and type 3 (CBOR re-encoded
+  X.509) by reconstructing and verifying over the original DER. Type 2 verifies
+  across ECDSA (ES256/384/512, SHAKE128/256), RSA PKCS#1 v1.5 and PSS
+  (SHA-256/384/512), and Ed25519 / Ed448; type 3 covers the same ECDSA and EdDSA
+  algorithms and RSA PKCS#1 v1.5 with SHA-256 (type-3 reconstruction of
+  RSA-SHA384/512 and RSASSA-PSS is not supported). The module decodes through
+  wolfCOSE's own `wolfcose_cbor`
+  codec and depends only on wolfCrypt (ASN.1 plus a certificate public-key
+  algorithm). Type-3 reconstruction is on by default and compiles out with
+  `WOLFCOSE_NO_C509_TYPE3`.
+
 # wolfCOSE Release 2.0.0 (September 17, 2026)
 
 Release 2.0.0 adds standardized HSS/LMS signatures, COSE

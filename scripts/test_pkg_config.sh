@@ -136,6 +136,7 @@ check_config_rebuild() (
         "$config_fixture/src/"
     cp "$ROOT_DIR/include/wolfcose/wolfcose.h" \
         "$ROOT_DIR/include/wolfcose/eat_psa.h" \
+        "$ROOT_DIR/include/wolfcose/c509.h" \
         "$config_fixture/include/wolfcose/"
 
     FAKE_CC_LOG="$config_fixture/compiler.log"

@@ -36,7 +36,7 @@ jobs:
       uses: actions/cache@v4
       with:
         path: ~/wolfssl-install
-        key: wolfcose-ci-v1-wolfssl-ubuntu-latest-v4-lms-${{ steps.wolfssl-rev.outputs.sha }}
+        key: wolfcose-ci-v1-wolfssl-ubuntu-latest-v5-lms-c509-${{ steps.wolfssl-rev.outputs.sha }}
 
     - name: Build wolfSSL
       if: steps.cache-wolfssl.outputs.cache-hit != 'true'
@@ -50,6 +50,8 @@ jobs:
                     --enable-sha384 --enable-sha512 --enable-keygen \
                     --enable-rsapss --enable-chacha --enable-poly1305 \
                     --enable-mldsa --enable-lms \
+                    --enable-sha3 --enable-compkey --enable-ecccustcurves=all \
+                    --enable-certgen --enable-certreq \
                     --prefix=$HOME/wolfssl-install
         make -j$(nproc)
         make install
@@ -96,6 +98,27 @@ jobs:
                  -I include -I src -I $HOME/wolfssl-install/include \
                  src/wolfcose_eat_psa.c
 
+    - name: Run cppcheck on the C509 profile
+      run: |
+        # variableScope is suppressed for wolfcose_c509.c: its functions declare
+        # all locals at the top (the single-exit / MISRA-friendly style), which
+        # cppcheck's style check would otherwise flag - the same deviation the
+        # test files take above.
+        cppcheck --enable=warning,style,performance,portability \
+                 --error-exitcode=1 \
+                 --suppress=missingIncludeSystem \
+                 --suppress=knownConditionTrueFalse \
+                 --suppress=variableScope:src/wolfcose_c509.c \
+                 --inline-suppr \
+                 -DHAVE_ECC -DHAVE_ED25519 -DHAVE_ED448 -DWC_RSA_PSS \
+                 -DHAVE_ECC_VERIFY -DHAVE_ECC_KEY_IMPORT -DHAVE_ECC_KEY_EXPORT \
+                 -DHAVE_ECC_BRAINPOOL -DHAVE_COMP_KEY \
+                 -DWOLFSSL_SHA384 -DWOLFSSL_SHA512 -DWOLFSSL_SHA3 \
+                 -DWOLFSSL_SHAKE128 -DWOLFSSL_SHAKE256 \
+                 -DWOLFCOSE_EXPERIMENTAL -DWOLFCOSE_ENABLE_C509 \
+                 -I include -I src -I $HOME/wolfssl-install/include \
+                 src/wolfcose_c509.c
+
   clang-analyzer:
     name: Clang Static Analyzer
     runs-on: ubuntu-latest
@@ -117,7 +140,7 @@ jobs:
       uses: actions/cache@v4
       with:
         path: ~/wolfssl-install
-        key: wolfcose-ci-v1-wolfssl-ubuntu-latest-v4-lms-${{ steps.wolfssl-rev.outputs.sha }}
+        key: wolfcose-ci-v1-wolfssl-ubuntu-latest-v5-lms-c509-${{ steps.wolfssl-rev.outputs.sha }}
 
     - name: Build wolfSSL
       if: steps.cache-wolfssl.outputs.cache-hit != 'true'
@@ -131,6 +154,8 @@ jobs:
                     --enable-sha384 --enable-sha512 --enable-keygen \
                     --enable-rsapss --enable-chacha --enable-poly1305 \
                     --enable-mldsa --enable-lms \
+                    --enable-sha3 --enable-compkey --enable-ecccustcurves=all \
+                    --enable-certgen --enable-certreq \
                     --prefix=$HOME/wolfssl-install
         make -j$(nproc)
         make install
@@ -143,6 +168,13 @@ jobs:
                LDFLAGS="-L$HOME/wolfssl-install/lib -lwolfssl"
         scan-build --status-bugs -o scan-results \
           make eat-psa-test CC=clang CFLAGS="-std=c99 -DHAVE_ANONYMOUS_INLINE_AGGREGATES=1 -Os -Wall -Wextra -I./include -isystem $HOME/wolfssl-install/include" \
+               LDFLAGS="-L$HOME/wolfssl-install/lib -lwolfssl"
+        # C509 profile: rebuild with the experimental module so the analyzer
+        # covers src/wolfcose_c509.c (make C509=1 supplies WOLFCOSE_ENABLE_C509
+        # and WOLFCOSE_EXPERIMENTAL).
+        make clean
+        scan-build --status-bugs -o scan-results \
+          make C509=1 CC=clang CFLAGS="-std=c99 -DHAVE_ANONYMOUS_INLINE_AGGREGATES=1 -Os -Wall -Wextra -I./include -isystem $HOME/wolfssl-install/include" \
                LDFLAGS="-L$HOME/wolfssl-install/lib -lwolfssl"
 
     - name: Upload scan-build results
@@ -173,7 +205,7 @@ jobs:
       uses: actions/cache@v4
       with:
         path: ~/wolfssl-install
-        key: wolfcose-ci-v1-wolfssl-ubuntu-latest-v4-lms-${{ steps.wolfssl-rev.outputs.sha }}
+        key: wolfcose-ci-v1-wolfssl-ubuntu-latest-v5-lms-c509-${{ steps.wolfssl-rev.outputs.sha }}
 
     - name: Build wolfSSL
       if: steps.cache-wolfssl.outputs.cache-hit != 'true'
@@ -187,6 +219,8 @@ jobs:
                     --enable-sha384 --enable-sha512 --enable-keygen \
                     --enable-rsapss --enable-chacha --enable-poly1305 \
                     --enable-mldsa --enable-lms \
+                    --enable-sha3 --enable-compkey --enable-ecccustcurves=all \
+                    --enable-certgen --enable-certreq \
                     --prefix=$HOME/wolfssl-install
         make -j$(nproc)
         make install
@@ -198,4 +232,9 @@ jobs:
         make CC=gcc CFLAGS="-std=c99 -DHAVE_ANONYMOUS_INLINE_AGGREGATES=1 -Os -Wall -Wextra -fanalyzer -Werror -I./include -isystem $WOLFSSL_DIR/include" \
              LDFLAGS="-L$WOLFSSL_DIR/lib -lwolfssl"
         make eat-psa-test CC=gcc CFLAGS="-std=c99 -DHAVE_ANONYMOUS_INLINE_AGGREGATES=1 -Os -Wall -Wextra -fanalyzer -Werror -I./include -isystem $WOLFSSL_DIR/include" \
+             LDFLAGS="-L$WOLFSSL_DIR/lib -lwolfssl"
+        # C509 profile: -fanalyzer -Werror over the experimental module too
+        # (make C509=1 supplies WOLFCOSE_ENABLE_C509 and WOLFCOSE_EXPERIMENTAL).
+        make clean
+        make C509=1 CC=gcc CFLAGS="-std=c99 -DHAVE_ANONYMOUS_INLINE_AGGREGATES=1 -Os -Wall -Wextra -fanalyzer -Werror -I./include -isystem $WOLFSSL_DIR/include" \
              LDFLAGS="-L$WOLFSSL_DIR/lib -lwolfssl"

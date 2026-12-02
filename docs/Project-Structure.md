@@ -9,6 +9,7 @@ wolfCOSE/
 ├── include/
 │   └── wolfcose/
 │       ├── wolfcose.h         # Public API (types, constants, all functions)
+│       ├── c509.h             # C509 (CBOR-encoded X.509) decode/verify API (opt-in)
 │       └── visibility.h       # WOLFCOSE_API export macros
 ├── src/
 │   ├── wolfcose_cbor.c        # CBOR encoder/decoder (no wolfCrypt dependency)
@@ -25,6 +26,7 @@ wolfCOSE/
 │   ├── wolfcose_mac0.c        # COSE_Mac0
 │   ├── wolfcose_encrypt.c     # COSE_Encrypt (multi-recipient)
 │   ├── wolfcose_mac.c         # COSE_Mac (multi-recipient)
+│   ├── wolfcose_c509.c        # C509 (CBOR-encoded X.509) decode/verify (opt-in)
 │   └── wolfcose_internal.h    # Internal shared declarations
 ├── tests/
 │   ├── test_cbor.c            # CBOR unit tests
@@ -96,6 +98,7 @@ per functional area:
 | `wolfcose_mac0.c` | COSE_Mac0 create and verify |
 | `wolfcose_encrypt.c` | COSE_Encrypt multi-recipient encrypt and decrypt |
 | `wolfcose_mac.c` | COSE_Mac multi-recipient create and verify |
+| `wolfcose_c509.c` | C509 (CBOR-encoded X.509) certificate decode and verify (opt-in, `make C509=1`; decodes through `wolfcose_cbor`) |
 
 These files depend on wolfCrypt for all cryptographic operations.
 

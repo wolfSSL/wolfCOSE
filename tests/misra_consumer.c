@@ -7,6 +7,7 @@
 
 #include <wolfcose/wolfcose.h>
 #include <wolfcose/eat_psa.h>
+#include <wolfcose/c509.h>
 
 #define WOLFCOSE_MISRA_USE_API(name) total += sizeof(&(name))
 
@@ -154,6 +155,14 @@ static size_t wolfCose_MisraUsePublicApis(void)
 #ifdef WOLFCOSE_EAT_PSA_COMPONENT_ITERATOR
     WOLFCOSE_MISRA_USE_API(wc_CoseEatPsaToken_ForEachComponent);
     WOLFCOSE_MISRA_USE_API(wc_EatPsaToken_ForEachComponent);
+#endif
+#ifdef WOLFCOSE_ENABLE_C509
+    WOLFCOSE_MISRA_USE_API(wc_CoseC509_GetPubKey);
+    WOLFCOSE_MISRA_USE_API(wc_CoseC509_GetPubKeyEx);
+    WOLFCOSE_MISRA_USE_API(wc_CoseC509_ToDer);
+    WOLFCOSE_MISRA_USE_API(wc_CoseC509_Verify);
+    WOLFCOSE_MISRA_USE_API(wc_CoseC509_VerifyEx);
+    WOLFCOSE_MISRA_USE_API(wc_CoseC509_VerifyEx2);
 #endif
 
     return total;

@@ -51,6 +51,9 @@ int main(void)
     failures += test_eat_psa();
     failures += test_eat_psa_profiles();
 
+    printf("\n--- C509 Tests (draft-ietf-cose-cbor-encoded-cert) ---\n");
+    failures += test_c509();
+
     printf("\n=== Results: %s ===\n",
            (failures == 0) ? "ALL PASSED" : "FAILURES");
 

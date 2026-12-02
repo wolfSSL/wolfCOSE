@@ -1,0 +1,247 @@
+name: C509 (CBOR-encoded X.509)
+
+on:
+  push:
+    branches: [ 'main', 'release/**' ]
+  pull_request:
+    branches: [ '**' ]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash -e {0}
+
+jobs:
+  discover:
+    uses: ./.github/workflows/_resolve-wolfssl.yml
+
+  c509:
+    name: C509 decode/verify (${{ matrix.wolfssl-ref }})
+    needs: discover
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/wolfssl/wolfcose-ci@sha256:c073c7afb4cd3f296b8c1a305db2f718530b7a8aca899482629aee3a5cf8bfbc
+    strategy:
+      fail-fast: false
+      matrix:
+        wolfssl-ref: ${{ fromJson(needs.discover.outputs.refs) }}
+
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+    - name: Trust workspace
+      if: runner.os == 'Linux'
+      run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+    - name: Build a C509-capable wolfSSL
+      # C509 decode/verify needs ASN.1 plus the certificate public-key
+      # algorithms it covers: ECC (with the brainpool custom curves and
+      # compressed-point decompression), Ed25519/Ed448, RSA + RSA-PSS, the
+      # SHA-2/SHA-3 (SHAKE) hashes, and certificate generation for the type-3
+      # DER reconstruction. It does NOT need wolfSSL's own C509 - the module is
+      # self-contained and decodes through wolfCOSE's wolfcose_cbor codec.
+      run: |
+        git clone --depth 1 --branch "${{ matrix.wolfssl-ref }}" \
+          https://github.com/wolfSSL/wolfssl.git "$HOME/wolfssl"
+        cd "$HOME/wolfssl"
+        ./autogen.sh
+        CFLAGS="-fsanitize=address -fno-omit-frame-pointer -g" \
+        LDFLAGS="-fsanitize=address" \
+        ./configure --enable-ecc --enable-ed25519 --enable-ed448 \
+                    --enable-curve25519 --enable-curve448 \
+                    --enable-ecccustcurves=all --enable-compkey \
+                    --enable-rsa --enable-rsapss --enable-keygen \
+                    --enable-sha384 --enable-sha512 --enable-sha3 \
+                    --enable-certgen --enable-certreq \
+                    --prefix="$HOME/wolfssl-install"
+        make -j"$(nproc)"
+        make install
+
+    - name: Run C509 unit tests (default type-3 enabled)
+      run: |
+        export WOLFSSL_DIR="$HOME/wolfssl-install"
+        export LD_LIBRARY_PATH="$WOLFSSL_DIR/lib"
+        WOLFCOSE_CFLAGS="-std=c99 -DHAVE_ANONYMOUS_INLINE_AGGREGATES=1 \
+          -Og -g -fsanitize=address -fno-omit-frame-pointer \
+          -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wvla \
+          -Werror=vla -I./include -I$WOLFSSL_DIR/include"
+        make clean
+        make C509=1 test CFLAGS="$WOLFCOSE_CFLAGS" \
+          LDFLAGS="-fsanitize=address -L$WOLFSSL_DIR/lib -lwolfssl"
+
+    - name: Run C509 unit tests (type-3 compiled out)
+      run: |
+        export WOLFSSL_DIR="$HOME/wolfssl-install"
+        export LD_LIBRARY_PATH="$WOLFSSL_DIR/lib"
+        WOLFCOSE_CFLAGS="-std=c99 -DHAVE_ANONYMOUS_INLINE_AGGREGATES=1 \
+          -Og -g -fsanitize=address -fno-omit-frame-pointer \
+          -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wvla \
+          -Werror=vla -DWOLFCOSE_NO_C509_TYPE3 -I./include \
+          -I$WOLFSSL_DIR/include"
+        make clean
+        make C509=1 test CFLAGS="$WOLFCOSE_CFLAGS" \
+          LDFLAGS="-fsanitize=address -L$WOLFSSL_DIR/lib -lwolfssl"
+
+    - name: Strict C99 compile of the C509 module
+      # The C509 implementation must build under ISO C99 with every pedantic
+      # diagnostic treated as an error (wolfSSL's headers are -isystem so only
+      # wolfCOSE's own code is held to the bar). A compile-only check: it proves
+      # the module is strictly conforming, independent of the -Werror=vla test
+      # build above. Run under both GCC and Clang, which diagnose different
+      # constructs (e.g. Clang's -Wparentheses-equality).
+      run: |
+        export WOLFSSL_DIR="$HOME/wolfssl-install"
+        for CC_BIN in gcc clang; do
+          echo "== strict C99: $CC_BIN =="
+          "$CC_BIN" -std=c99 -pedantic-errors -Werror \
+             -Wall -Wextra -Wshadow \
+             -DHAVE_ANONYMOUS_INLINE_AGGREGATES=1 \
+             -DWOLFCOSE_ENABLE_C509 -DWOLFCOSE_EXPERIMENTAL \
+             -I./include -isystem "$WOLFSSL_DIR/include" \
+             -c src/wolfcose_c509.c -o /dev/null
+        done
+
+    - name: Reject C509 with CBOR decoding disabled
+      # WOLFCOSE_ENABLE_C509 unconditionally uses the wolfCOSE CBOR decoder
+      # (wc_CBOR_DecoderInit / DecodeHead / DecodeBstr / DecodeTstr / Skip), so
+      # combining it with WOLFCOSE_NO_CBOR_DECODE must fail at configuration time
+      # with a clear #error rather than later on implicit declarations.
+      run: |
+        export WOLFSSL_DIR="$HOME/wolfssl-install"
+        if cc -std=c99 -DHAVE_ANONYMOUS_INLINE_AGGREGATES=1 \
+               -DWOLFCOSE_ENABLE_C509 -DWOLFCOSE_EXPERIMENTAL \
+               -DWOLFCOSE_NO_CBOR_DECODE \
+               -I./include -isystem "$WOLFSSL_DIR/include" \
+               -fsyntax-only src/wolfcose_c509.c 2>/dev/null; then
+          echo "ERROR: C509 + WOLFCOSE_NO_CBOR_DECODE compiled; it must be rejected"
+          exit 1
+        fi
+        echo "OK: C509 + WOLFCOSE_NO_CBOR_DECODE rejected at configuration time"
+
+    - name: Compile C509 with EC point decompression unavailable
+      # Finding #8: WOLFCOSE_C509_HAVE_EC_DECOMPRESS (and the test-side
+      # C509_TEST_EC_DECOMPRESS mirror) require ECC key import AND export. With
+      # -DNO_ECC_KEY_EXPORT the implementation compiles its unsupported
+      # compressed-point branch and the tests select their unsupported/MALFORMED
+      # arms. The full library cannot link without ECC key export (wolfcose_key.c
+      # uses it unconditionally), so this is a compile-only check of the C509
+      # module and its test - proving the capability gate and its test mirror
+      # stay in step - not a full link/run.
+      run: |
+        export WOLFSSL_DIR="$HOME/wolfssl-install"
+        for f in src/wolfcose_c509.c tests/test_c509.c; do
+          cc -std=c99 -DHAVE_ANONYMOUS_INLINE_AGGREGATES=1 \
+             -DWOLFCOSE_ENABLE_C509 -DWOLFCOSE_EXPERIMENTAL \
+             -DNO_ECC_KEY_EXPORT \
+             -Wall -Wextra -Wshadow \
+             -I./include -isystem "$WOLFSSL_DIR/include" \
+             -fsyntax-only "$f"
+        done
+
+  c509-reduced-capability:
+    # Finding #9: the positive tests must mirror the implementation's
+    # capability gates, so the module and its tests have to build and pass
+    # against a wolfSSL that lacks some of the algorithms C509 can cover. This
+    # row drops Ed25519/Ed448 (and their curves): the module's Ed verify arms
+    # compile out and the tests' C509_TEST_ED25519_VERIFY / _ED448_VERIFY gates
+    # take their unsupported branch, exercising those paths rather than skipping
+    # them silently. ECC + RSA remain so the rest of the suite still runs.
+    name: C509 reduced capability (no Ed25519/Ed448)
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/wolfssl/wolfcose-ci@sha256:c073c7afb4cd3f296b8c1a305db2f718530b7a8aca899482629aee3a5cf8bfbc
+
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+    - name: Trust workspace
+      if: runner.os == 'Linux'
+      run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+    - name: Build a reduced (no-Ed) wolfSSL
+      run: |
+        git clone --depth 1 https://github.com/wolfSSL/wolfssl.git "$HOME/wolfssl"
+        cd "$HOME/wolfssl"
+        ./autogen.sh
+        CFLAGS="-fsanitize=address -fno-omit-frame-pointer -g" \
+        LDFLAGS="-fsanitize=address" \
+        ./configure --enable-ecc --enable-ecccustcurves=all --enable-compkey \
+                    --enable-rsa --enable-rsapss --enable-keygen \
+                    --enable-sha384 --enable-sha512 --enable-sha3 \
+                    --enable-certgen --enable-certreq \
+                    --disable-ed25519 --disable-ed448 \
+                    --disable-curve25519 --disable-curve448 \
+                    --prefix="$HOME/wolfssl-install"
+        make -j"$(nproc)"
+        make install
+
+    - name: Run C509 unit tests against the reduced wolfSSL
+      run: |
+        export WOLFSSL_DIR="$HOME/wolfssl-install"
+        export LD_LIBRARY_PATH="$WOLFSSL_DIR/lib"
+        WOLFCOSE_CFLAGS="-std=c99 -DHAVE_ANONYMOUS_INLINE_AGGREGATES=1 \
+          -Og -g -fsanitize=address -fno-omit-frame-pointer \
+          -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wvla \
+          -Werror=vla -I./include -I$WOLFSSL_DIR/include"
+        make clean
+        make C509=1 test CFLAGS="$WOLFCOSE_CFLAGS" \
+          LDFLAGS="-fsanitize=address -L$WOLFSSL_DIR/lib -lwolfssl"
+
+  c509-wolfssl-5-8-0:
+    # Older-release compatibility: wolfSSL 5.8.0 does not pull in error-crypt.h
+    # transitively, so LENGTH_ONLY_E (the ToDer size-query sentinel the suite
+    # asserts) was undeclared there until test_c509.c included it directly. Pin
+    # a 5.8.0 build of the C509 suite so a regression against the oldest
+    # supported release is caught.
+    name: C509 on wolfSSL 5.8.0
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/wolfssl/wolfcose-ci@sha256:c073c7afb4cd3f296b8c1a305db2f718530b7a8aca899482629aee3a5cf8bfbc
+
+    steps:
+    - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+
+    - name: Trust workspace
+      if: runner.os == 'Linux'
+      run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+    - name: Build a C509-capable wolfSSL 5.8.0
+      run: |
+        git clone --depth 1 --branch v5.8.0-stable \
+          https://github.com/wolfSSL/wolfssl.git "$HOME/wolfssl"
+        cd "$HOME/wolfssl"
+        ./autogen.sh
+        ./configure --enable-ecc --enable-ed25519 --enable-ed448 \
+                    --enable-curve25519 --enable-curve448 \
+                    --enable-ecccustcurves=all --enable-compkey \
+                    --enable-rsa --enable-rsapss --enable-keygen \
+                    --enable-sha384 --enable-sha512 --enable-sha3 \
+                    --enable-certgen --enable-certreq \
+                    --prefix="$HOME/wolfssl-install"
+        make -j"$(nproc)"
+        make install
+
+    - name: Run C509 unit tests against wolfSSL 5.8.0
+      run: |
+        export WOLFSSL_DIR="$HOME/wolfssl-install"
+        export LD_LIBRARY_PATH="$WOLFSSL_DIR/lib"
+        # wolfSSL 5.8.0 predates the 5.9.2 floor for private RSA serialization
+        # (settings.h gates WOLFCOSE_HAVE_RSAPSS private key encoding on
+        # LIBWOLFSSL_VERSION_HEX >= 0x05009002), and it has no ML-DSA/LMS. Build
+        # RSA-public-only without PQC, the same compat set wolfssl-versions.yml
+        # uses for a pre-5.9.2 backend; C509 verification is public-key only, so
+        # this exercises the full C509 suite unchanged.
+        WOLFCOSE_CFLAGS="-std=c99 -DHAVE_ANONYMOUS_INLINE_AGGREGATES=1 \
+          -DWOLFCOSE_RSA_PUBLIC_ONLY -DWOLFCOSE_NO_MLDSA -DWOLFCOSE_NO_LMS \
+          -Og -g -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wvla \
+          -Werror=vla -I./include -I$WOLFSSL_DIR/include"
+        make clean
+        make C509=1 test CFLAGS="$WOLFCOSE_CFLAGS" \
+          LDFLAGS="-L$WOLFSSL_DIR/lib -lwolfssl"

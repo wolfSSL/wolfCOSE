@@ -903,7 +903,12 @@ WOLFCOSE_LOCAL void wolfCose_HdrClearOnFail(int ret, WOLFCOSE_HDR* hdr);
 
 #if defined(WOLFCOSE_MAC0_VERIFY) || defined(WOLFCOSE_MAC_VERIFY) || \
     (defined(WOLFCOSE_KEY_DECODE) && defined(WOLFCOSE_HAVE_MLDSA) && \
-     !defined(WOLFSSL_MLDSA_NO_MAKE_KEY))
+     !defined(WOLFSSL_MLDSA_NO_MAKE_KEY)) || \
+    (defined(WOLFCOSE_ENABLE_C509) && !defined(NO_RSA))
+/* C509 RSA verification compares the recovered PKCS#1 v1.5 DigestInfo and the
+ * public exponent in constant time (src/wolfcose_c509.c), so an RSA-capable
+ * C509 build needs the helper even when MAC verification and ML-DSA key decode
+ * are both compiled out. */
 #define WOLFCOSE_NEED_CONSTANT_COMPARE
 /* ConstantCompare -- defined in wolfcose_util.c */
 WOLFCOSE_LOCAL int32_t wolfCose_ConstantCompare(const byte* a, const byte* b,

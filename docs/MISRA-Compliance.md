@@ -87,6 +87,37 @@ tracked conditional preprocessing directive.
 | D-11.8-002 | 11.8 | `wolfCose_Hpke0Seal` plaintext input | The pinned wolfSSL `wc_HpkeSealBase()` interface accepts a mutable plaintext pointer even though its implementation only consumes plaintext while writing to its distinct ciphertext output. The wrapper keeps the wolfCOSE public input const-qualified and avoids a payload-sized copy in constrained builds. The deviation is anchored to the one interoperability cast and covered by the HPKE unit and sanitizer CI lanes. |
 | D-11.8-003 | 11.8 | `wolfCose_Hpke0Open` ciphertext input | The pinned wolfSSL `wc_HpkeOpenBase()` interface accepts a mutable ciphertext pointer even though its implementation only consumes ciphertext while writing to its distinct plaintext output. The wrapper keeps the wolfCOSE public input const-qualified and avoids a ciphertext-sized copy in constrained builds. The deviation is anchored to the one interoperability cast and covered by the HPKE unit and sanitizer CI lanes. |
 
+The C509 module (`src/wolfcose_c509.c`, `include/wolfcose/c509.h`) carries three
+groups of advisory-rule deviations, each anchored individually in
+`scripts/misra-deviations.json`:
+
+- **`D-2.4-001` (Rule 2.4)** — the public `enum wc_CoseC509KeyType` tag. It is
+  referenced only through its typedef'd values (`WOLFCOSE_C509_KEY_*`), so the
+  tag itself is unused, but it is part of the published header's declared shape
+  and removing it would be gratuitous API churn.
+- **`D-8.9-001`…`016` (Rule 8.9)** — the file-scope `static const` DER building
+  blocks (the version prefix, the extension OIDs, the BasicConstraints value
+  literals, and the signature/SPKI/attribute/EKU codepoint tables). Each is used
+  by a single emit/lookup function, but keeping them at file scope preserves one
+  byte-exact, auditable definition of each wire constant against the draft;
+  moving one into its caller would only cascade the rule to the entries it
+  references.
+- **`D-10.1-001`…`004` (Rule 10.1)** — four uses of `WOLFCOSE_C509_MAX_DER` /
+  `C509_RSA_RECOVER_BUF` (the RSA recover-buffer enum, the shared
+  `c509_rsa_sig_oversized` bound check, the `der[]` reconstruction buffer, and
+  the `c509_type3_build_cert` size argument). These are a Cppcheck 2.13.0
+  false positive: on a wolfSSL whose `RSA_MAX_SIZE` is a *composite* macro
+  (`FP_MAX_BITS / 2`, as on master — the configuration the gate builds), 2.13's
+  essential-type model mis-flags the all-unsigned size arithmetic. The macro
+  already casts to `word32`, so there is no cast that clears it, and newer
+  Cppcheck does not report it. The duplicated PSS/PKCS#1 bound check was first
+  folded into one helper so the comparison has a single auditable site.
+
+Rule 10.6 is **not** deviated: the fourteen `flag = cond ? 1 : 0` sites 2.13
+mis-read as a narrow composite assigned to a wider object were rewritten as
+`if`/`else` (or, for the RSA pad, a small helper), which the analyzer accepts
+with no change to behaviour or coverage.
+
 `scripts/misra-deviations.json` identifies only these source locations. The
 classifier also pins a hash of the public union declaration. It fails if an
 expected diagnostic disappears, an anchor or approved declaration changes, or

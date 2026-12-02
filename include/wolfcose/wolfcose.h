@@ -95,6 +95,12 @@ extern "C" {
 #define WOLFCOSE_E_UNSUPPORTED      (-9021)
 #define WOLFCOSE_E_MAC_FAIL         (-9022)
 #define WOLFCOSE_E_DETACHED_PAYLOAD (-9023)
+/* The C509 module's error codes. Referenced only from the opt-in C509
+ * translation unit (wolfcose_c509.c, behind WOLFCOSE_ENABLE_C509), so cppcheck
+ * reports them as unused macros (MISRA C:2012 Rule 2.5); that false positive is
+ * recorded as an approved deviation in scripts/misra-deviations.json. */
+#define WOLFCOSE_E_MEMORY           (-9024)
+#define WOLFCOSE_E_C509_MALFORMED   (-9025)
 
 /* ----- CBOR constants (RFC 8949) ----- */
 
