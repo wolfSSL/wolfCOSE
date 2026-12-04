@@ -45,7 +45,7 @@ jobs:
       uses: actions/cache@v4
       with:
         path: ~/wolfssl-install
-        key: wolfcose-ci-v1-wolfssl-ubuntu-latest-v4-lms-${{ steps.wolfssl-rev.outputs.sha }}
+        key: wolfcose-ci-v1-wolfssl-ubuntu-latest-v5-lms-c509-${{ steps.wolfssl-rev.outputs.sha }}
 
     - name: Build wolfSSL
       if: steps.cache-wolfssl.outputs.cache-hit != 'true'
@@ -59,6 +59,8 @@ jobs:
                     --enable-sha384 --enable-sha512 --enable-keygen \
                     --enable-rsapss --enable-chacha --enable-poly1305 \
                     --enable-mldsa --enable-lms \
+                    --enable-sha3 --enable-compkey --enable-ecccustcurves=all \
+                    --enable-certgen --enable-certreq \
                     --prefix=$HOME/wolfssl-install
         make -j$(nproc)
         make install
@@ -118,6 +120,12 @@ jobs:
             -DWOLFCOSE_ENABLE_EAT_PSA_UEID_RESOLVER \
             -DWOLFCOSE_ENABLE_EAT_PSA_COMPONENT_ITERATOR \
             -DWOLFCOSE_ENABLE_DEPRECATED_ALGS \
+            -DHAVE_ECC_VERIFY -DHAVE_ECC_KEY_IMPORT -DHAVE_ECC_KEY_EXPORT \
+            -DHAVE_ECC_BRAINPOOL -DHAVE_COMP_KEY -DWOLFSSL_SHA3 \
+            -DWOLFSSL_SHAKE128 -DWOLFSSL_SHAKE256 \
+            -DHAVE_ED25519_VERIFY -DHAVE_ED25519_KEY_IMPORT \
+            -DHAVE_ED448_VERIFY -DHAVE_ED448_KEY_IMPORT \
+            -DWOLFCOSE_EXPERIMENTAL -DWOLFCOSE_ENABLE_C509 \
             -I./include -isystem $WOLFSSL_DIR/include"
         for f in src/*.c; do
           gcc $MISRA_FLAGS -c "$f" -o /dev/null 2>&1 | tee -a compiler-warnings.txt || true
@@ -185,7 +193,7 @@ jobs:
       uses: actions/cache@v4
       with:
         path: ~/wolfssl-install
-        key: wolfcose-ci-v1-wolfssl-ubuntu-latest-v4-lms-${{ steps.wolfssl-rev.outputs.sha }}
+        key: wolfcose-ci-v1-wolfssl-ubuntu-latest-v5-lms-c509-${{ steps.wolfssl-rev.outputs.sha }}
 
     - name: Build wolfSSL
       if: steps.cache-wolfssl.outputs.cache-hit != 'true'
@@ -199,6 +207,8 @@ jobs:
                     --enable-sha384 --enable-sha512 --enable-keygen \
                     --enable-rsapss --enable-chacha --enable-poly1305 \
                     --enable-mldsa --enable-lms \
+                    --enable-sha3 --enable-compkey --enable-ecccustcurves=all \
+                    --enable-certgen --enable-certreq \
                     --prefix=$HOME/wolfssl-install
         make -j$(nproc)
         make install
@@ -224,8 +234,14 @@ jobs:
         #   are not portable. wolfSSL's XMEMCPY/XMEMSET wrappers use the
         #   standard C functions and are the project-wide convention.
         #
+        # -clang-analyzer-optin.performance.Padding: An optional performance
+        #   hint about struct field order (e.g. C509's small const lookup-table
+        #   rows). The field order follows the codepoint-first table-initializer
+        #   convention; the few padding bytes in these read-only tables are not
+        #   a correctness or MISRA concern.
+        #
         clang-tidy src/*.c \
-            -checks='-*,bugprone-*,cert-*,clang-analyzer-*,misc-*,-misc-include-cleaner,-bugprone-branch-clone,-bugprone-easily-swappable-parameters,-clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling' \
+            -checks='-*,bugprone-*,cert-*,clang-analyzer-*,misc-*,-misc-include-cleaner,-bugprone-branch-clone,-bugprone-easily-swappable-parameters,-clang-analyzer-security.insecureAPI.DeprecatedOrUnsafeBufferHandling,-clang-analyzer-optin.performance.Padding' \
             -- -std=c99 -DHAVE_ANONYMOUS_INLINE_AGGREGATES=1 -I./include -isystem $WOLFSSL_DIR/include \
             -DHAVE_ECC -DHAVE_ED25519 -DHAVE_ED448 \
             -DWC_RSA_PSS -DWOLFSSL_HAVE_MLDSA -DWOLFSSL_HAVE_LMS \
@@ -255,6 +271,12 @@ jobs:
             -DWOLFCOSE_FLOAT \
             -DWOLFCOSE_ENABLE_EXT_SIGN \
             -DWOLFCOSE_ENABLE_DEPRECATED_ALGS \
+            -DHAVE_ECC_VERIFY -DHAVE_ECC_KEY_IMPORT -DHAVE_ECC_KEY_EXPORT \
+            -DHAVE_ECC_BRAINPOOL -DHAVE_COMP_KEY -DWOLFSSL_SHA3 \
+            -DWOLFSSL_SHAKE128 -DWOLFSSL_SHAKE256 \
+            -DHAVE_ED25519_VERIFY -DHAVE_ED25519_KEY_IMPORT \
+            -DHAVE_ED448_VERIFY -DHAVE_ED448_KEY_IMPORT \
+            -DWOLFCOSE_EXPERIMENTAL -DWOLFCOSE_ENABLE_C509 \
             > clang-tidy-report.txt 2>&1 || true
 
     - name: clang-tidy summary

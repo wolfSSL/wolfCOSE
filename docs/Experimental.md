@@ -3,7 +3,7 @@
 This page tracks wolfCOSE features that intentionally remain outside the stable
 default build while their standards are still in development.
 
-> **Status snapshot:** 2 September 2026. Update this page when the IETF draft,
+> **Status snapshot:** 3 December 2026. Update this page when the IETF draft,
 > its IANA registrations, or wolfCOSE's implementation status changes.
 
 ## Customer Summary
@@ -100,3 +100,60 @@ implemented identifiers and wire handling as needed, remove the
 compatibility policy. Until then, use a COSE signature or MAC with HPKE when
 the sender must be authenticated, and treat HPKE-encoded artifacts as
 experimental interoperability data.
+
+## C509 Certificates
+
+### Standards Status
+
+C509 is specified by `draft-ietf-cose-cbor-encoded-cert`, an IETF Internet-Draft
+that has not been published as an RFC. Its CBOR encoding, the registered
+algorithm/attribute/extension codepoints, and the `wc_CoseC509_*` public API may
+all change before it graduates, so C509 is an experimental feature.
+
+### wolfCOSE Status
+
+| Area | Status | Notes |
+| --- | --- | --- |
+| Master acknowledgement | Complete | `WOLFCOSE_EXPERIMENTAL` is required in addition to `WOLFCOSE_ENABLE_C509`. |
+| Public-key extraction | Complete | `wc_CoseC509_GetPubKey` / `wc_CoseC509_GetPubKeyEx` (Ed25519, Ed448, secp256/384/521r1, brainpoolP256/384/512r1, RSA modulus; compressed EC points decompress with `HAVE_COMP_KEY`). |
+| Signature verification | Complete | `wc_CoseC509_Verify` / `VerifyEx` / `VerifyEx2` for both certificate types. |
+| DER reconstruction | Complete | `wc_CoseC509_ToDer` rebuilds the DER X.509 of a type-3 C509. |
+| Decode/verify only | By design | No issuance or signing; wolfCOSE is not a CA. |
+| Continuous integration | Complete | Full-feature build + test, reduced-capability syntax checks, strict C99, MISRA, zero-allocation scan, and line coverage run with C509 enabled. |
+
+### Algorithm Support
+
+- ECDSA: ES256/384/512 and SHAKE128/256 over the NIST and brainpool curves, both
+  certificate types.
+- EdDSA: Ed25519 and Ed448, both certificate types.
+- RSA: type 2 (natively signed) verifies PKCS#1 v1.5 and RSASSA-PSS with
+  SHA-256/384/512; type 3 (CBOR re-encoded X.509) reconstructs and verifies
+  RSA PKCS#1 v1.5 with SHA-256 only (type-3 RSA-SHA384/512 and PSS are not
+  reconstructed and return `WOLFCOSE_E_UNSUPPORTED`).
+
+### Build Selection
+
+Build wolfSSL with ASN.1 and at least one certificate public-key algorithm
+(RSA, ECC, or EdDSA), then enable C509 and its acknowledgement:
+
+```sh
+# `make C509=1` supplies both WOLFCOSE_ENABLE_C509 and WOLFCOSE_EXPERIMENTAL.
+make C509=1
+make C509=1 test
+
+# A direct source consumer must define both macros itself.
+cc -DWOLFCOSE_ENABLE_C509 -DWOLFCOSE_EXPERIMENTAL ...
+```
+
+Zero allocation holds on every build: type-3 reconstruction uses a fixed
+`WOLFCOSE_C509_MAX_DER` buffer (no `WOLFSSL_SMALL_STACK` heap path), and a
+certificate whose reconstructed DER exceeds it returns
+`WOLFCOSE_E_BUFFER_TOO_SMALL`.
+
+### Path to Stable Support
+
+When `draft-ietf-cose-cbor-encoded-cert` is published as an RFC and its
+codepoints are assigned by IANA, wolfCOSE will remove the
+`WOLFCOSE_EXPERIMENTAL` requirement, publish migration notes, and document the
+stable API and compatibility policy. Until then, pin the wolfCOSE revision used
+for C509 interoperability testing.

@@ -40,7 +40,7 @@ jobs:
         # ubuntu-latest key but configure wolfSSL without aeskeywrap, and a
         # cache hit on such a build silently skips the KEY_WRAP tests. The
         # -lms suffix distinguishes the LMS-enabled coverage build.
-        key: wolfcose-ci-v1-wolfssl-coverage-fullcfg-lms-v1-${{ steps.wolfssl-rev.outputs.sha }}
+        key: wolfcose-ci-v1-wolfssl-coverage-fullcfg-lms-c509-v1-${{ steps.wolfssl-rev.outputs.sha }}
 
     - name: Build wolfSSL
       if: steps.cache-wolfssl.outputs.cache-hit != 'true'
@@ -58,6 +58,8 @@ jobs:
                     --enable-mldsa --enable-lms \
                     --enable-hkdf --enable-aeskeywrap \
                     --enable-aescbc \
+                    --enable-sha3 --enable-compkey --enable-ecccustcurves=all \
+                    --enable-certgen --enable-certreq \
                     --prefix=$HOME/wolfssl-install
         make -j$(nproc)
         make install
@@ -70,9 +72,15 @@ jobs:
         COV_LDFLAGS="-L$WOLFSSL_DIR/lib -lwolfssl"
         # Default build first: it covers the generic paths the PSA build
         # compiles out, such as the verifiers rejecting private PSA/EAT decode
-        # flags. Check it before the PSA build's clean wipes its gcov data.
-        make coverage-force-failure CC=gcc CFLAGS="$COV_CFLAGS" LDFLAGS="$COV_LDFLAGS"
-        sh scripts/check_coverage.sh
+        # flags. C509=1 adds the experimental CBOR-encoded-certificate module
+        # (WOLFCOSE_ENABLE_C509 + WOLFCOSE_EXPERIMENTAL) to this same build so
+        # wolfcose_c509.c is instrumented and exercised; enabling it only adds
+        # that module, so the other sources keep their full coverage here. The
+        # required argument makes a missing wolfcose_c509.c result (e.g. if the
+        # module silently stopped compiling) a failure, not a skip.
+        # Check it before the PSA build's clean wipes its gcov data.
+        make C509=1 coverage-force-failure CC=gcc CFLAGS="$COV_CFLAGS" LDFLAGS="$COV_LDFLAGS"
+        sh scripts/check_coverage.sh wolfcose_c509.c
         # PSA/EAT build: adds wolfcose_eat_psa.c and the PSA-enabled branches.
         make eat-psa-coverage-force-failure CC=gcc CFLAGS="$COV_CFLAGS" LDFLAGS="$COV_LDFLAGS"
 

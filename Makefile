@@ -66,12 +66,31 @@ CORE_SRC  = src/wolfcose_cbor.c \
             src/wolfcose_encrypt0.c \
             src/wolfcose_mac0.c \
             src/wolfcose_encrypt.c \
-            src/wolfcose_mac.c
+            src/wolfcose_mac.c \
+            src/wolfcose_c509.c
 EAT_PSA_SRC = src/wolfcose_eat_psa.c
 SRC       = $(CORE_SRC) $(EAT_PSA_SRC)
 OBJ       = $(SRC:.c=.o)
 LIB_A     = libwolfcose.a
 LIB_SO    = libwolfcose.so
+# C509 (CBOR-encoded X.509, draft-ietf-cose-cbor-encoded-cert) is an opt-in
+# module: `make C509=1` (and `make C509=1 test`) compile and test it. It needs a
+# wolfSSL built with ASN.1 and a certificate public-key algorithm (RSA, ECC or
+# EdDSA) - point the build at one via WOLFSSL_CFLAGS/WOLFSSL_LIBS or a
+# PKG_CONFIG_PATH when the default package lacks them. Without C509=1 the source
+# (src/wolfcose_c509.c, always in CORE_SRC) compiles to nothing, gated on
+# WOLFCOSE_ENABLE_C509, and tests/test_c509.c self-stubs - exactly the EAT_PSA
+# pattern. The define is part of the build-config hash below, so toggling C509
+# forces the affected objects to rebuild.
+#
+# draft-ietf-cose-cbor-encoded-cert is not yet a finalized RFC, so C509 is an
+# experimental feature: settings.h makes WOLFCOSE_ENABLE_C509 a hard error unless
+# WOLFCOSE_EXPERIMENTAL is also defined (the two-step acknowledgement, same as
+# COSE-HPKE). `make C509=1` supplies both - typing the C509=1 flag is the
+# acknowledgement - so a direct source consumer must still define both itself.
+ifeq ($(C509),1)
+override CFLAGS += -DWOLFCOSE_ENABLE_C509 -DWOLFCOSE_EXPERIMENTAL
+endif
 # Make cannot model variable values as dependencies. Compare a saved build
 # configuration hash at parse time and force a core-object rebuild only when
 # the effective compiler or wolfSSL configuration changes.
@@ -116,7 +135,7 @@ endif
 TEST_SRC  = tests/test_cbor.c tests/test_cose.c tests/test_interop.c \
             tests/test_cose_examples.c tests/test_psa_attestation.c \
             tests/test_eat_psa.c tests/test_eat_psa_profiles.c \
-            tests/test_main.c
+            tests/test_c509.c tests/test_main.c
 TEST_BIN  = tests/test_wolfcose
 EAT_PSA_TEST_BIN = tests/test_wolfcose_eat_psa
 EAT_PSA_LIMITS_TEST_BIN = tests/test_wolfcose_eat_psa_limits
@@ -189,6 +208,11 @@ src/%.o: src/%.c src/wolfcose_internal.h include/wolfcose/wolfcose.h $(BUILD_CON
 	$(CC) $(CFLAGS) -c $< -o $@
 
 src/wolfcose_eat_psa.o: include/wolfcose/eat_psa.h
+
+# wolfcose_c509.c consumes include/wolfcose/c509.h directly (WOLFCOSE_C509_MAX_DER
+# and the wc_CoseC509* declarations), so editing that header must rebuild the
+# object - the generic rule above lists only the always-included headers.
+src/wolfcose_c509.o: include/wolfcose/c509.h
 
 # --- Tests ---
 # Keep this synthetic policy probe independent of profiles used by the build
@@ -1134,6 +1158,8 @@ INTEROP_CFLAGS    = $(CFLAGS) $(INTEROP_COSE_CFLAGS) -std=c99 -I$(TCOSE_DIR)/inc
 
 $(INTEROP_LIB_DIR)/wolfcose_eat_psa.o: include/wolfcose/eat_psa.h
 
+$(INTEROP_LIB_DIR)/wolfcose_c509.o: include/wolfcose/c509.h
+
 $(INTEROP_LIB_DIR)/%.o: src/%.c src/wolfcose_internal.h \
     include/wolfcose/wolfcose.h $(BUILD_CONFIG_CHANGED) $(BUILD_CONFIG)
 	$(CC) $(CFLAGS) $(EAT_PSA_FULL_FLAGS) $(INTEROP_COSE_CFLAGS) -c $< -o $@
@@ -1374,6 +1400,20 @@ experimental-check:
 	    fi; \
 	    rm -f experimental-check.err; \
 	done
+	@echo "  EXP C509 without acknowledgement (expect error)"
+	@if $(EXP_TU) | $(CC) $(EXP_FLAGS) -DWOLFCOSE_ENABLE_C509 \
+	    -fsyntax-only -x c - 2>experimental-check.err; then \
+	    echo "FAIL: C509 compiled without WOLFCOSE_EXPERIMENTAL"; \
+	    rm -f experimental-check.err; exit 1; \
+	fi
+	@grep -q WOLFCOSE_EXPERIMENTAL experimental-check.err || { \
+	    echo "FAIL: C509 gate error did not mention WOLFCOSE_EXPERIMENTAL"; \
+	    cat experimental-check.err; rm -f experimental-check.err; exit 1; }
+	@rm -f experimental-check.err
+	@echo "  EXP C509 with acknowledgement (expect pass)"
+	@$(EXP_TU) | \
+	    $(CC) $(EXP_FLAGS) -DWOLFCOSE_ENABLE_C509 \
+	    -DWOLFCOSE_EXPERIMENTAL -fsyntax-only -x c -
 	@echo "  EXP normal build (expect pass, zero experimental code)"
 	@$(EXP_TU) | \
 	    $(CC) $(EXP_FLAGS) -fsyntax-only -x c -

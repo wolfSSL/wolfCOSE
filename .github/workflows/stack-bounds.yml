@@ -35,7 +35,7 @@ jobs:
       uses: actions/cache@v4
       with:
         path: ~/wolfssl-full
-        key: wolfcose-ci-v1-wolfssl-full-stack-v1
+        key: wolfcose-ci-v1-wolfssl-full-stack-v2-c509
 
     - name: Build wolfSSL (full)
       if: steps.cache-wolfssl.outputs.cache-hit != 'true'
@@ -49,6 +49,8 @@ jobs:
                     --enable-sha384 --enable-sha512 --enable-keygen \
                     --enable-rsapss --enable-chacha --enable-poly1305 \
                     --enable-mldsa --enable-hkdf --enable-aeskeywrap \
+                    --enable-sha3 --enable-compkey --enable-ecccustcurves=all \
+                    --enable-certgen --enable-certreq \
                     --prefix=$HOME/wolfssl-full
         make -j$(nproc)
         make install
@@ -57,9 +59,13 @@ jobs:
       run: |
         export WOLFSSL_DIR=$HOME/wolfssl-full
         EAT_FLAGS="-DWOLFCOSE_ENABLE_DEPRECATED_ALGS -DWOLFCOSE_ENABLE_EAT_PSA -DWOLFCOSE_ENABLE_EAT_PSA_CURRENT -DWOLFCOSE_ENABLE_EAT_PSA_SIGN1 -DWOLFCOSE_ENABLE_EAT_PSA_MAC0 -DWOLFCOSE_ENABLE_EAT_PSA_ISSUE -DWOLFCOSE_ENABLE_EAT_PSA_SIGN1_ISSUE -DWOLFCOSE_ENABLE_EAT_PSA_MAC0_ISSUE -DWOLFCOSE_ENABLE_EAT_PSA_LEGACY -DWOLFCOSE_ENABLE_EAT_PSA_UEID_RESOLVER -DWOLFCOSE_ENABLE_EAT_PSA_COMPONENT_ITERATOR"
-        make CFLAGS="-std=c11 -Os -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wvla -Werror=vla -fstack-usage -I./include -I$WOLFSSL_DIR/include $EAT_FLAGS" \
+        make C509=1 CFLAGS="-std=c11 -Os -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wvla -Werror=vla -fstack-usage -I./include -I$WOLFSSL_DIR/include $EAT_FLAGS" \
              LDFLAGS="-L$WOLFSSL_DIR/lib -lwolfssl"
         grep -q "wc_CoseEatPsaToken_Verify" src/wolfcose_eat_psa.su
+        # Confirm the experimental C509 module was measured too (its RSA verify
+        # keeps the multi-kilobyte RsaKey in caller storage, so every frame is
+        # within the budget below).
+        grep -q "c509_verify_core" src/wolfcose_c509.su
 
     - name: Enforce per-frame budget
       run: sh scripts/check_stack_usage.sh "$FRAME_BUDGET"

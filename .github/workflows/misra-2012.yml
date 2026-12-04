@@ -51,7 +51,7 @@ jobs:
       uses: actions/cache@v4
       with:
         path: ~/wolfssl-install
-        key: wolfcose-ci-v1-wolfssl-ubuntu-24.04-v7-lms-hpke-keywrap-${{ env.WOLFSSL_REF }}
+        key: wolfcose-ci-v1-wolfssl-ubuntu-24.04-v7-lms-hpke-keywrap-c509-${{ env.WOLFSSL_REF }}
 
     - name: Build wolfSSL
       if: steps.cache-wolfssl.outputs.cache-hit != 'true'
@@ -69,6 +69,8 @@ jobs:
                     --enable-rsapss --enable-chacha --enable-poly1305 \
                     --enable-mldsa --enable-lms --enable-hpke \
                     --enable-aeskeywrap \
+                    --enable-sha3 --enable-compkey --enable-ecccustcurves=all \
+                    --enable-certgen --enable-certreq \
                     --prefix=$HOME/wolfssl-install
         make -j$(nproc)
         make install
@@ -92,6 +94,7 @@ jobs:
         cc -std=c99 -Wall -Wextra -Wpedantic -Werror \
            -DWOLFCOSE_FLOAT -DWOLFCOSE_ENABLE_EXT_SIGN \
            -DWOLFCOSE_EXPERIMENTAL \
+           -DWOLFCOSE_ENABLE_C509 \
            -DWOLFCOSE_ENABLE_HPKE_0_ENCRYPT \
            -DWOLFCOSE_ENABLE_HPKE_0_DECRYPT \
            -DWOLFCOSE_ENABLE_HPKE_0_KE_ENCRYPT \
@@ -115,6 +118,7 @@ jobs:
            -DWOLFCOSE_FLOAT \
            -DWOLFCOSE_ENABLE_EXT_SIGN \
            -DWOLFCOSE_EXPERIMENTAL \
+           -DWOLFCOSE_ENABLE_C509 \
            -DWOLFCOSE_ENABLE_HPKE_0_ENCRYPT \
            -DWOLFCOSE_ENABLE_HPKE_0_DECRYPT \
            -DWOLFCOSE_ENABLE_HPKE_0_KE_ENCRYPT \
@@ -144,6 +148,18 @@ jobs:
                  -DHAVE_ED25519 \
                  -DHAVE_ED448 \
                  -DWC_RSA_PSS \
+                 -DHAVE_ECC_VERIFY \
+                 -DHAVE_ECC_KEY_IMPORT \
+                 -DHAVE_ECC_KEY_EXPORT \
+                 -DHAVE_ECC_BRAINPOOL \
+                 -DHAVE_COMP_KEY \
+                 -DHAVE_ED25519_VERIFY \
+                 -DHAVE_ED25519_KEY_IMPORT \
+                 -DHAVE_ED448_VERIFY \
+                 -DHAVE_ED448_KEY_IMPORT \
+                 -DWOLFSSL_SHA3 \
+                 -DWOLFSSL_SHAKE128 \
+                 -DWOLFSSL_SHAKE256 \
                  -DWOLFSSL_HAVE_MLDSA \
                  -DWOLFSSL_HAVE_LMS \
                  -DHAVE_AESGCM \
@@ -171,6 +187,7 @@ jobs:
                  -DWOLFCOSE_FLOAT \
                  -DWOLFCOSE_ENABLE_EXT_SIGN \
                  -DWOLFCOSE_EXPERIMENTAL \
+                 -DWOLFCOSE_ENABLE_C509 \
                  -DWOLFCOSE_ENABLE_HPKE_0_ENCRYPT \
                  -DWOLFCOSE_ENABLE_HPKE_0_DECRYPT \
                  -DWOLFCOSE_ENABLE_HPKE_0_KE_ENCRYPT \
@@ -203,6 +220,7 @@ jobs:
            -DWOLFCOSE_FLOAT \
            -DWOLFCOSE_ENABLE_EXT_SIGN \
            -DWOLFCOSE_EXPERIMENTAL \
+           -DWOLFCOSE_ENABLE_C509 \
            -DWOLFCOSE_ENABLE_HPKE_0_ENCRYPT \
            -DWOLFCOSE_ENABLE_HPKE_0_DECRYPT \
            -DWOLFCOSE_ENABLE_HPKE_0_KE_ENCRYPT \

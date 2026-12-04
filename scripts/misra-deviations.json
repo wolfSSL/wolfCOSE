@@ -43,6 +43,216 @@
         "            (byte*)ciphertext, (word32)ciphertextBodyLen, plaintext);"
       ],
       "expected": 1
+    },
+    {
+      "id": "D-2.4-001",
+      "rule": "2.4",
+      "path": "include/wolfcose/c509.h",
+      "symbol": "wc_CoseC509KeyType",
+      "anchors": [
+        "enum wc_CoseC509KeyType {"
+      ],
+      "expected": 1
+    },
+    {
+      "id": "D-8.9-001",
+      "rule": "8.9",
+      "path": "src/wolfcose_c509.c",
+      "symbol": "DER_VERSION_V3",
+      "anchors": [
+        "static const byte DER_VERSION_V3[] = { 0xa0, 0x03, 0x02, 0x01, 0x02 };"
+      ],
+      "expected": 1
+    },
+    {
+      "id": "D-8.9-002",
+      "rule": "8.9",
+      "path": "src/wolfcose_c509.c",
+      "symbol": "DER_OID_SKI",
+      "anchors": [
+        "static const byte DER_OID_SKI[]   = { 0x06, 0x03, 0x55, 0x1d, 0x0e };"
+      ],
+      "expected": 1
+    },
+    {
+      "id": "D-8.9-003",
+      "rule": "8.9",
+      "path": "src/wolfcose_c509.c",
+      "symbol": "DER_OID_AKI",
+      "anchors": [
+        "static const byte DER_OID_AKI[]   = { 0x06, 0x03, 0x55, 0x1d, 0x23 };"
+      ],
+      "expected": 1
+    },
+    {
+      "id": "D-8.9-004",
+      "rule": "8.9",
+      "path": "src/wolfcose_c509.c",
+      "symbol": "DER_OID_KU",
+      "anchors": [
+        "static const byte DER_OID_KU[]    = { 0x06, 0x03, 0x55, 0x1d, 0x0f };"
+      ],
+      "expected": 1
+    },
+    {
+      "id": "D-8.9-005",
+      "rule": "8.9",
+      "path": "src/wolfcose_c509.c",
+      "symbol": "DER_OID_BC",
+      "anchors": [
+        "static const byte DER_OID_BC[]    = { 0x06, 0x03, 0x55, 0x1d, 0x13 };"
+      ],
+      "expected": 1
+    },
+    {
+      "id": "D-8.9-006",
+      "rule": "8.9",
+      "path": "src/wolfcose_c509.c",
+      "symbol": "DER_OID_EKU",
+      "anchors": [
+        "static const byte DER_OID_EKU[]   = { 0x06, 0x03, 0x55, 0x1d, 0x25 };"
+      ],
+      "expected": 1
+    },
+    {
+      "id": "D-8.9-007",
+      "rule": "8.9",
+      "path": "src/wolfcose_c509.c",
+      "symbol": "DER_BC_VALUE",
+      "anchors": [
+        "static const byte DER_BC_VALUE[]  = { 0x04, 0x05, 0x30, 0x03, 0x01, 0x01,"
+      ],
+      "expected": 1
+    },
+    {
+      "id": "D-8.9-008",
+      "rule": "8.9",
+      "path": "src/wolfcose_c509.c",
+      "symbol": "C509_SIGALG_TABLE",
+      "anchors": [
+        "static const C509DerAlg C509_SIGALG_TABLE[] = {"
+      ],
+      "expected": 1
+    },
+    {
+      "id": "D-8.9-009",
+      "rule": "8.9",
+      "path": "src/wolfcose_c509.c",
+      "symbol": "C509_SPKIALG_TABLE",
+      "anchors": [
+        "static const C509DerAlg C509_SPKIALG_TABLE[] = {"
+      ],
+      "expected": 1
+    },
+    {
+      "id": "D-8.9-010",
+      "rule": "8.9",
+      "path": "src/wolfcose_c509.c",
+      "symbol": "C509_ATTR_TABLE",
+      "anchors": [
+        "static const C509Attr C509_ATTR_TABLE[] = {"
+      ],
+      "expected": 1
+    },
+    {
+      "id": "D-8.9-011",
+      "rule": "8.9",
+      "path": "src/wolfcose_c509.c",
+      "symbol": "DER_OID_SAN",
+      "anchors": [
+        "static const byte DER_OID_SAN[] = { 0x06, 0x03, 0x55, 0x1d, 0x11 };"
+      ],
+      "expected": 1
+    },
+    {
+      "id": "D-8.9-012",
+      "rule": "8.9",
+      "path": "src/wolfcose_c509.c",
+      "symbol": "DER_ON_HWMODULE",
+      "anchors": [
+        "static const byte DER_ON_HWMODULE[] = { 0x06, 0x08, 0x2b, 0x06, 0x01, 0x05,"
+      ],
+      "expected": 1
+    },
+    {
+      "id": "D-8.9-013",
+      "rule": "8.9",
+      "path": "src/wolfcose_c509.c",
+      "symbol": "DER_ON_SMTPUTF8",
+      "anchors": [
+        "static const byte DER_ON_SMTPUTF8[] = { 0x06, 0x08, 0x2b, 0x06, 0x01, 0x05,"
+      ],
+      "expected": 1
+    },
+    {
+      "id": "D-8.9-014",
+      "rule": "8.9",
+      "path": "src/wolfcose_c509.c",
+      "symbol": "DER_ON_OTHER812",
+      "anchors": [
+        "static const byte DER_ON_OTHER812[] = { 0x06, 0x08, 0x2b, 0x06, 0x01, 0x05,"
+      ],
+      "expected": 1
+    },
+    {
+      "id": "D-8.9-015",
+      "rule": "8.9",
+      "path": "src/wolfcose_c509.c",
+      "symbol": "C509_EKU_TABLE",
+      "anchors": [
+        "static const C509DerAlg C509_EKU_TABLE[] = {"
+      ],
+      "expected": 1
+    },
+    {
+      "id": "D-8.9-016",
+      "rule": "8.9",
+      "path": "src/wolfcose_c509.c",
+      "symbol": "DER_BC_VALUE_FALSE",
+      "anchors": [
+        "static const byte DER_BC_VALUE_FALSE[] = { 0x04, 0x02, 0x30, 0x00 };"
+      ],
+      "expected": 1
+    },
+    {
+      "id": "D-10.1-001",
+      "rule": "10.1",
+      "path": "src/wolfcose_c509.c",
+      "symbol": "C509_RSA_RECOVER_BUF",
+      "anchors": [
+        "enum { C509_RSA_RECOVER_BUF = (RSA_MAX_SIZE / 8) };"
+      ],
+      "expected": 1
+    },
+    {
+      "id": "D-10.1-002",
+      "rule": "10.1",
+      "path": "src/wolfcose_c509.c",
+      "symbol": "c509_rsa_sig_oversized",
+      "anchors": [
+        "(sigLen > WOLFCOSE_C509_MAX_DER)) {"
+      ],
+      "expected": 1
+    },
+    {
+      "id": "D-10.1-003",
+      "rule": "10.1",
+      "path": "src/wolfcose_c509.c",
+      "symbol": "WOLFCOSE_C509_MAX_DER",
+      "anchors": [
+        "byte        der[WOLFCOSE_C509_MAX_DER];"
+      ],
+      "expected": 1
+    },
+    {
+      "id": "D-10.1-004",
+      "rule": "10.1",
+      "path": "src/wolfcose_c509.c",
+      "symbol": "c509_type3_build_cert",
+      "anchors": [
+        "ret = c509_type3_build_cert(dec, der, WOLFCOSE_C509_MAX_DER,"
+      ],
+      "expected": 1
     }
   ]
 }

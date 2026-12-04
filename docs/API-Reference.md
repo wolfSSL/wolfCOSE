@@ -16,6 +16,7 @@ countersignature implementation).
 - [COSE_Mac API (Multi-Recipient)](#cose_mac-api-multi-recipient)
 - [PSA/EAT API](#psaeat-api)
 - [CBOR API](#cbor-api)
+- [C509 API](#c509-api)
 - [Error Codes](#error-codes)
 
 ---
@@ -1406,10 +1407,154 @@ numeric `crit` is rejected. `wc_CoseKey_Decode()` and
 | -9021 | `WOLFCOSE_E_UNSUPPORTED` | Feature not supported |
 | -9022 | `WOLFCOSE_E_MAC_FAIL` | MAC verification failed |
 | -9023 | `WOLFCOSE_E_DETACHED_PAYLOAD` | Detached payload required but not provided |
+| -9024 | `WOLFCOSE_E_MEMORY` | Memory allocation failed |
+| -9025 | `WOLFCOSE_E_C509_MALFORMED` | C509 / DER certificate data is malformed (C509 builds only) |
 | -9030 | `WOLFCOSE_E_EAT_PSA_CLAIM` | PSA/EAT required claim is malformed, missing, or duplicated (PSA/EAT builds only) |
 | -9031 | `WOLFCOSE_E_EAT_PSA_PROFILE` | Token does not match a selected PSA/EAT profile (PSA/EAT builds only) |
 | -9032 | `WOLFCOSE_E_EAT_PSA_NONCE` | Authenticated token nonce does not match the expected nonce (PSA/EAT builds only) |
 | -9033 | `WOLFCOSE_E_EAT_PSA_KEY` | PSA/EAT key resolution failed (PSA/EAT builds only) |
+
+---
+
+## C509 API
+
+C509 (CBOR-encoded X.509, draft-ietf-cose-cbor-encoded-cert) decode and verify.
+Opt-in and **experimental** (the draft is not yet a finalized RFC, so the wire
+format and API may change): build with `make C509=1`, which defines both
+`WOLFCOSE_ENABLE_C509` and the required `WOLFCOSE_EXPERIMENTAL` acknowledgement
+(a direct source consumer must define both). Decode/verify only - no issuance.
+All functions return `WOLFCOSE_SUCCESS` or a `WOLFCOSE_E_*` code
+(`wc_CoseC509_ToDer` also returns `LENGTH_ONLY_E` for a size query);
+`WOLFCOSE_E_MEMORY` (a wolfCrypt allocation failure) and `WOLFCOSE_E_CRYPTO` (an
+unclassified wolfCrypt error) are possible wherever a key import or signature
+check runs.
+
+### wc_CoseC509KeyType
+
+```c
+enum wc_CoseC509KeyType {
+    WOLFCOSE_C509_KEY_UNKNOWN = 0, /* infer from the signature codepoint */
+    WOLFCOSE_C509_KEY_ED25519 = 1,
+    WOLFCOSE_C509_KEY_P256    = 2,
+    WOLFCOSE_C509_KEY_P384    = 3,
+    WOLFCOSE_C509_KEY_P521    = 4,
+    WOLFCOSE_C509_KEY_ED448   = 5,
+    WOLFCOSE_C509_KEY_BP256   = 6,  /* brainpoolP256r1 */
+    WOLFCOSE_C509_KEY_BP384   = 7,  /* brainpoolP384r1 */
+    WOLFCOSE_C509_KEY_BP512   = 8,  /* brainpoolP512r1 */
+    WOLFCOSE_C509_KEY_RSA     = 9
+};
+```
+
+Issuer / subject public-key type. `WOLFCOSE_C509_KEY_UNKNOWN` asks the verify API
+to infer the type from the certificate's signature algorithm (NIST-curve ECDSA
+and Ed25519/Ed448 only; RSA, SHAKE and brainpool must be named explicitly).
+
+### wc_CoseC509_GetPubKey
+
+```c
+int wc_CoseC509_GetPubKey(const byte* c509, word32 c509Sz,
+    byte* out, word32* outLen, int* keyType);
+```
+
+Extract the subject public key into `out` (EC `X||Y`, Ed raw key, or RSA
+modulus), with the inferred `wc_CoseC509KeyType` in `keyType` (may be NULL).
+
+**Parameters:**
+| Name | Description |
+|------|-------------|
+| `c509` / `c509Sz` | C509 certificate bytes and length |
+| `out` / `outLen` | In: buffer + capacity; out: key bytes + length |
+| `keyType` | Optional; receives the key type |
+
+**Returns:** `WOLFCOSE_SUCCESS`, `WOLFCOSE_E_INVALID_ARG`, `WOLFCOSE_E_BUFFER_TOO_SMALL`, `WOLFCOSE_E_C509_MALFORMED`, `WOLFCOSE_E_UNSUPPORTED`, `WOLFCOSE_E_MEMORY`, or `WOLFCOSE_E_CRYPTO`
+
+---
+
+### wc_CoseC509_GetPubKeyEx
+
+```c
+int wc_CoseC509_GetPubKeyEx(const byte* c509, word32 c509Sz,
+    byte* out, word32* outLen, int* keyType, void* heap);
+```
+
+As `wc_CoseC509_GetPubKey`, with a heap hint for the internal EC
+point-decompression key (so a static-memory pool can back it).
+
+**Returns:** Same as `wc_CoseC509_GetPubKey`.
+
+---
+
+### wc_CoseC509_Verify
+
+```c
+int wc_CoseC509_Verify(const byte* issuerPub, word32 issuerPubSz,
+    const byte* c509, word32 c509Sz);
+```
+
+Verify the certificate's issuer signature, inferring the issuer key type from the
+signature codepoint. An RSA, SHAKE or brainpool issuer returns
+`WOLFCOSE_E_INVALID_ARG` - use `wc_CoseC509_VerifyEx`. Checks the signature only,
+not trust or chaining.
+
+**Parameters:**
+| Name | Description |
+|------|-------------|
+| `issuerPub` / `issuerPubSz` | Raw issuer public key and length |
+| `c509` / `c509Sz` | C509 certificate bytes and length |
+
+**Returns:** `WOLFCOSE_SUCCESS`, `WOLFCOSE_E_COSE_SIG_FAIL` (bad signature), `WOLFCOSE_E_INVALID_ARG`, `WOLFCOSE_E_C509_MALFORMED`, `WOLFCOSE_E_UNSUPPORTED`, `WOLFCOSE_E_MEMORY`, or `WOLFCOSE_E_CRYPTO`
+
+---
+
+### wc_CoseC509_VerifyEx
+
+```c
+int wc_CoseC509_VerifyEx(const byte* issuerPub, word32 issuerPubSz,
+    int keyType, const byte* c509, word32 c509Sz);
+```
+
+As `wc_CoseC509_Verify` with an explicit issuer `keyType` (a `wc_CoseC509KeyType`)
+- required for RSA/SHAKE/brainpool and selects the curve for ECDSA.
+
+**Returns:** Same as `wc_CoseC509_Verify`.
+
+---
+
+### wc_CoseC509_VerifyEx2
+
+```c
+int wc_CoseC509_VerifyEx2(const byte* issuerPub, word32 issuerPubSz,
+    int keyType, const byte* c509, word32 c509Sz, void* heap, int devId);
+```
+
+As `wc_CoseC509_VerifyEx` with a heap hint and a `devId`, so the issuer-key import
+and signature check can run on a crypto-callback device (PKCS#11, secure element).
+
+**Returns:** Same as `wc_CoseC509_Verify`.
+
+---
+
+### wc_CoseC509_ToDer
+
+```c
+int wc_CoseC509_ToDer(const byte* c509, word32 c509Sz,
+    byte* out, word32* outLen);
+```
+
+Reconstruct the DER X.509 certificate from a type-3 C509 (a type-2 certificate
+has no DER equivalent and returns `WOLFCOSE_E_INVALID_ARG`). A NULL `out` is a
+size query: `*outLen` receives the required length and `LENGTH_ONLY_E` is
+returned. Needs type-3 support (`WOLFCOSE_NO_C509_TYPE3` makes it
+`WOLFCOSE_E_UNSUPPORTED`).
+
+**Parameters:**
+| Name | Description |
+|------|-------------|
+| `c509` / `c509Sz` | Type-3 C509 certificate bytes and length |
+| `out` / `outLen` | Buffer + capacity, or NULL for a size query; out: DER + length |
+
+**Returns:** `WOLFCOSE_SUCCESS`, `LENGTH_ONLY_E` (size query), `WOLFCOSE_E_INVALID_ARG`, `WOLFCOSE_E_BUFFER_TOO_SMALL`, `WOLFCOSE_E_C509_MALFORMED`, `WOLFCOSE_E_UNSUPPORTED`, `WOLFCOSE_E_MEMORY`, or `WOLFCOSE_E_CRYPTO`
 
 ---
 

@@ -183,6 +183,23 @@ extern "C" {
     #error "WOLFCOSE_ENABLE_EXPERIMENTAL_EXAMPLE selects experimental draft code (spec not yet a finalized RFC); also define WOLFCOSE_EXPERIMENTAL to acknowledge"
 #endif
 
+/* C509 (CBOR-encoded X.509): draft-ietf-cose-cbor-encoded-cert is an IETF
+ * Internet-Draft, not yet a finalized RFC, so the C509 decode/verify module and
+ * its wc_CoseC509_* public API are experimental - the wire format and API may
+ * still change. WOLFCOSE_ENABLE_C509 therefore requires the WOLFCOSE_EXPERIMENTAL
+ * acknowledgement, the same two-step opt-in as COSE-HPKE below. */
+#if defined(WOLFCOSE_ENABLE_C509) && !defined(WOLFCOSE_EXPERIMENTAL)
+    #error "WOLFCOSE_ENABLE_C509 selects experimental draft code (spec not yet a finalized RFC); also define WOLFCOSE_EXPERIMENTAL to acknowledge"
+#endif
+/* C509 decodes every certificate through the wolfCOSE CBOR decoder
+ * (wc_CBOR_DecoderInit / DecodeHead / DecodeBstr / DecodeTstr / Skip), whose
+ * declarations and definitions are compiled out by WOLFCOSE_NO_CBOR_DECODE.
+ * Reject that combination here with a clear message rather than letting
+ * wolfcose_c509.c fail later on implicit declarations. */
+#if defined(WOLFCOSE_ENABLE_C509) && defined(WOLFCOSE_NO_CBOR_DECODE)
+    #error "WOLFCOSE_ENABLE_C509 requires CBOR decoding (do not define WOLFCOSE_NO_CBOR_DECODE)"
+#endif
+
 /* ----- Signature algorithms ----- */
 
 /* RFC 9864 deprecates the polymorphic ES256/ES384/ES512/EdDSA IDs in favour of

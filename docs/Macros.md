@@ -44,6 +44,24 @@ requires the master acknowledgement plus the relevant operation gate. See
 [Experimental Features](Experimental.md) for its current draft status, scope,
 and graduation plan.
 
+## C509 (CBOR-encoded X.509)
+
+C509 (draft-ietf-cose-cbor-encoded-cert) certificate decode and verify is an
+opt-in, **experimental** module (the draft is not yet a finalized RFC). Build it
+with `make C509=1`, which defines both `WOLFCOSE_ENABLE_C509` and the required
+`WOLFCOSE_EXPERIMENTAL` acknowledgement; a direct source consumer must define
+both itself, and `WOLFCOSE_ENABLE_C509` alone is a hard compile error (see
+[Experimental Features](Experimental.md)). It needs a wolfSSL with ASN.1 and a
+certificate public-key algorithm (RSA, ECC or EdDSA); it does **not** need
+wolfSSL's own C509 and decodes through wolfCOSE's `wolfcose_cbor` codec.
+
+| Define | Role | Default |
+|--------|------|---------|
+| `WOLFCOSE_ENABLE_C509` | Compile in the C509 decode/verify module and its `wc_CoseC509_*` API. Requires `WOLFCOSE_EXPERIMENTAL` | off |
+| `WOLFCOSE_NO_C509_TYPE3` | Compile out type-3 (CBOR re-encoded X.509) reconstruction, leaving type-2 verify and public-key extraction. `wc_CoseC509_ToDer` **remains callable** but returns `WOLFCOSE_E_UNSUPPORTED` (the symbol is not removed, so linking is unaffected). Likewise `wc_CoseC509_Verify*` on a type-3 certificate returns `WOLFCOSE_E_UNSUPPORTED`. Define identically for the library and application | type-3 on |
+| `WOLFCOSE_C509_MAX_DER` | Tunable: sizes the suggested `wc_CoseC509_ToDer` output buffer, caps the type-2 RSA signature length, and bounds the fixed type-3 reconstruction buffer (used on every build - wolfCOSE never heap-sizes it). Default `max(1024, 512 + 2*(RSA_MAX_SIZE/8))` | derived |
+| `WOLFCOSE_C509_RSA_MIN_BITS` | Tunable (RSA builds): minimum RSA issuer-key modulus in bits; a shorter issuer fails with `WOLFCOSE_E_INVALID_ARG`. Default 1024, raised to 2048 / 3072 under the linked wolfSSL's `WOLFSSL_HARDEN_TLS` / `WOLFSSL_MAX_STRENGTH` | 1024 |
+
 ## Lean Configuration Layer
 
 Defining `WOLFCOSE_LEAN` keeps only the core (`COSE_Sign1`/`Encrypt0`/`Mac0` with ESP256, AES-GCM, and HMAC-SHA256) and turns every other algorithm into an opt-in. This is the recommended starting point for constrained targets.

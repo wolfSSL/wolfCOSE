@@ -20,6 +20,7 @@ wolfCOSE is a lightweight and fast C library implementing core CBOR and COSE sta
 
 * **Complete COSE Suite (RFC 9052):** Full support for all six message types, including `COSE_Sign1`, `COSE_Encrypt0`, and `COSE_Mac0`.
 * **V2 Countersignatures (RFC 9338):** Full and abbreviated in-place countersignatures across all six tagged COSE message types.
+* **C509 Certificates (draft-ietf-cose-cbor-encoded-cert):** Opt-in, experimental decode and verify of CBOR-encoded X.509 certificates (`make C509=1`, which also acknowledges `WOLFCOSE_EXPERIMENTAL`) - type 2 (natively signed) and type 3 (CBOR re-encoded X.509), across ECDSA, Ed25519 / Ed448, and RSA (type 2: PKCS#1 v1.5 / PSS with SHA-256/384/512; type 3: PKCS#1 v1.5 with SHA-256), decoding through wolfCOSE's own CBOR codec.
 * **Post-Quantum Cryptography:**
   * ML-DSA (FIPS 204 / RFC 9964) at all security levels.
   * HSS/LMS stateful hash-based signing (RFC 8778 / CNSA 2.0).
@@ -161,6 +162,7 @@ make demo
 | `make all` | Build `libwolfcose.a` (core library only) |
 | `make shared` | Build `libwolfcose.so` |
 | `make test` | Build + run CBOR and COSE unit tests |
+| `make C509=1 test` | Build + run with the opt-in C509 (CBOR-encoded X.509) decode/verify module (needs a wolfSSL with ASN.1 + a certificate public-key algorithm) |
 | `make pkg-config-test` | Verify wolfSSL package discovery and overrides |
 | `make eat-psa-test` | Build + run the explicit full RFC 9783 PSA/EAT conformance suite |
 | `make eat-psa-min-buffers-test` | Run the full PSA/EAT suite with `WOLFCOSE_MIN_BUFFERS` constrained-target limits |
