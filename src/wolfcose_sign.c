@@ -172,6 +172,7 @@ int wc_CoseSign_Sign(const WOLFCOSE_SIGNATURE* signers, size_t signerCount,
     WC_RNG* rng)
 {
     int ret = WOLFCOSE_SUCCESS;
+    int scratchUsed = 0;
     /* Body-protected header is always empty for multi-signer (RFC 9052
      * Section 4.1). Passing NULL with length 0 to the encoder is safe and
      * keeps the encoder's NULL-with-positive-length guard happy. */
@@ -239,6 +240,32 @@ int wc_CoseSign_Sign(const WOLFCOSE_SIGNATURE* signers, size_t signerCount,
         ret = WOLFCOSE_E_INVALID_ARG;
     }
 #endif
+    if ((ret == WOLFCOSE_SUCCESS) &&
+        (wolfCose_ScratchOverlaps(scratch, scratchSz, payload, payloadLen,
+            detachedPayload, detachedLen, extAad, extAadLen, out, outSz) != 0)) {
+        ret = WOLFCOSE_E_INVALID_ARG;
+    }
+    for (i = 0u; (ret == WOLFCOSE_SUCCESS) && (i < signerCount); i++) {
+#ifdef WOLFCOSE_CHECK_WORD32_LEN
+        if (wolfCose_LenFitsWord32(signers[i].kidLen) == 0) {
+            ret = WOLFCOSE_E_INVALID_ARG;
+        }
+#endif
+        if ((ret == WOLFCOSE_SUCCESS) &&
+            (wolfCose_ScratchOverlaps(scratch, scratchSz, signers[i].kid,
+                signers[i].kidLen, NULL, 0u, NULL, 0u, NULL, 0u) != 0)) {
+            ret = WOLFCOSE_E_INVALID_ARG;
+        }
+    }
+    if ((ret == WOLFCOSE_SUCCESS) &&
+        (wolfCose_ScratchOverlaps(scratch, scratchSz,
+            (const uint8_t*)outLen, sizeof(*outLen),
+            NULL, 0u, NULL, 0u, NULL, 0u) != 0)) {
+        ret = WOLFCOSE_E_INVALID_ARG;
+    }
+    if (ret == WOLFCOSE_SUCCESS) {
+        scratchUsed = 1;
+    }
 
     /* Reject ambiguous inline+detached input. */
     if ((ret == WOLFCOSE_SUCCESS) &&
@@ -273,7 +300,8 @@ int wc_CoseSign_Sign(const WOLFCOSE_SIGNATURE* signers, size_t signerCount,
 #endif
 #ifdef WOLFCOSE_HAVE_ECDSA
         else if (wolfCose_AlgIsEcdsa(signers[i].algId) != 0) {
-            if (signerKey->kty != WOLFCOSE_KTY_EC2) {
+            if ((signerKey->kty != WOLFCOSE_KTY_EC2) ||
+                (signerKey->attachedType != WOLFCOSE_ATT_ECC)) {
                 ret = WOLFCOSE_E_COSE_KEY_TYPE;
             }
             else if (wolfCose_AlgCheckCrv(signers[i].algId,
@@ -684,9 +712,7 @@ int wc_CoseSign_Sign(const WOLFCOSE_SIGNATURE* signers, size_t signerCount,
              (signer->algId == WOLFCOSE_ALG_ML_DSA_87))) {
             size_t expectedSigSz = 0;
             /* RFC 9964: AKP key whose level matches the algorithm. */
-            if (ret == WOLFCOSE_SUCCESS) {
-                ret = wolfCose_MlDsaCheckKey(signerKey, signer->algId);
-            }
+            ret = wolfCose_MlDsaCheckKey(signerKey, signer->algId);
             if (ret == WOLFCOSE_SUCCESS) {
                 ret = wolfCose_SigSize(signer->algId, &expectedSigSz);
             }
@@ -816,7 +842,7 @@ int wc_CoseSign_Sign(const WOLFCOSE_SIGNATURE* signers, size_t signerCount,
     /* Cleanup: always executed */
     (void)wolfCose_ForceZero(hashBuf, sizeof(hashBuf));
     (void)wolfCose_ForceZero(sigBuf, sizeof(sigBuf));
-    if (scratch != NULL) {
+    if ((scratch != NULL) && (scratchUsed != 0)) {
         (void)wolfCose_ForceZero(scratch, scratchSz);
     }
     if (ret != WOLFCOSE_SUCCESS) {
@@ -870,6 +896,7 @@ int wc_CoseSign_Verify(const WOLFCOSE_KEY* verifyKey,
     const uint8_t* payloadData = NULL;
     size_t payloadDataLen = 0;
     size_t signatureCount = 0;
+    size_t signatureCountBound = 0u;
     const uint8_t* signerProtectedData = NULL;
     size_t signerProtectedLen = 0;
     const uint8_t* signature = NULL;
@@ -886,6 +913,7 @@ int wc_CoseSign_Verify(const WOLFCOSE_KEY* verifyKey,
     WOLFCOSE_HDR_STATE hdrState;
     WOLFCOSE_HDR_STATE signerHdrState;
     int signerAlgProtected = 0;
+    int scratchUsed = 0;
 
     if ((verifyKey == NULL) || (in == NULL) || (scratch == NULL) || (hdr == NULL) ||
         (payload == NULL) || (payloadLen == NULL)) {
@@ -900,6 +928,20 @@ int wc_CoseSign_Verify(const WOLFCOSE_KEY* verifyKey,
         ret = WOLFCOSE_E_INVALID_ARG;
     }
 #endif
+    if ((ret == WOLFCOSE_SUCCESS) &&
+        (wolfCose_ScratchOverlaps(scratch, scratchSz, in, inSz,
+            detachedPayload, detachedLen, extAad, extAadLen, NULL, 0u) != 0)) {
+        ret = WOLFCOSE_E_INVALID_ARG;
+    }
+    if ((ret == WOLFCOSE_SUCCESS) &&
+        (wolfCose_ScratchOverlaps(scratch, scratchSz, (const uint8_t*)hdr,
+            sizeof(*hdr), (const uint8_t*)payload, sizeof(*payload),
+            (const uint8_t*)payloadLen, sizeof(*payloadLen), NULL, 0u) != 0)) {
+        ret = WOLFCOSE_E_INVALID_ARG;
+    }
+    if (ret == WOLFCOSE_SUCCESS) {
+        scratchUsed = 1;
+    }
 
     if (ret == WOLFCOSE_SUCCESS) {
         (void)XMEMSET(hdr, 0, sizeof(WOLFCOSE_HDR));
@@ -960,6 +1002,10 @@ int wc_CoseSign_Verify(const WOLFCOSE_KEY* verifyKey,
         }
         else {
             ret = wc_CBOR_DecodeBstr(&ctx, &payloadData, &payloadDataLen);
+            /* A message with its own payload must not also take a detached one. */
+            if ((ret == WOLFCOSE_SUCCESS) && (detachedPayload != NULL)) {
+                ret = WOLFCOSE_E_INVALID_ARG;
+            }
             if (ret == WOLFCOSE_SUCCESS) {
                 verifyPayload = payloadData;
                 verifyPayloadLen = payloadDataLen;
@@ -970,6 +1016,10 @@ int wc_CoseSign_Verify(const WOLFCOSE_KEY* verifyKey,
     /* 4. Signatures array */
     if (ret == WOLFCOSE_SUCCESS) {
         ret = wc_CBOR_DecodeArrayStart(&ctx, &signatureCount);
+        /* RFC 9052 Section 4.1: signatures is [+ COSE_Signature]. */
+        if ((ret == WOLFCOSE_SUCCESS) && (signatureCount == 0u)) {
+            ret = WOLFCOSE_E_CBOR_MALFORMED;
+        }
         if ((ret == WOLFCOSE_SUCCESS) && (signerIndex >= signatureCount)) {
             ret = WOLFCOSE_E_INVALID_ARG;
         }
@@ -1033,7 +1083,9 @@ int wc_CoseSign_Verify(const WOLFCOSE_KEY* verifyKey,
     }
 
     /* Skip remaining signers, then reject trailing data (RFC 8949 5.3.1). */
-    for (i = signerIndex + 1u; (i < signatureCount) && (ret == WOLFCOSE_SUCCESS);
+    signatureCountBound = signatureCount;
+    for (i = signerIndex + 1u;
+         (i < signatureCountBound) && (ret == WOLFCOSE_SUCCESS);
          i++) {
         ret = wolfCose_DecodeSkippedSignature(&ctx);
     }
@@ -1219,9 +1271,7 @@ int wc_CoseSign_Verify(const WOLFCOSE_KEY* verifyKey,
         wc_MlDsaKey* mldsaKey = NULL;
         int verified = 0;
         /* RFC 9964: AKP key whose level matches the algorithm. */
-        if (ret == WOLFCOSE_SUCCESS) {
-            ret = wolfCose_MlDsaCheckKey(verifyKey, alg);
-        }
+        ret = wolfCose_MlDsaCheckKey(verifyKey, alg);
         if (ret == WOLFCOSE_SUCCESS) {
             mldsaKey = verifyKey->key.mldsa;
             ret = wc_MlDsaKey_VerifyCtx(
@@ -1294,7 +1344,7 @@ int wc_CoseSign_Verify(const WOLFCOSE_KEY* verifyKey,
 
     /* Cleanup: always executed */
     (void)wolfCose_ForceZero(hashBuf, sizeof(hashBuf));
-    if (scratch != NULL) {
+    if ((scratch != NULL) && (scratchUsed != 0)) {
         (void)wolfCose_ForceZero(scratch, scratchSz);
     }
 

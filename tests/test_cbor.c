@@ -38,6 +38,9 @@
 
 #include <wolfcose/wolfcose.h>
 #include <stddef.h>
+#ifdef WOLFCOSE_FORCE_FAILURE
+    #include "force_failure.h"
+#endif
 #include <stdio.h>
 #include <string.h>
 
@@ -968,6 +971,24 @@ static void test_cbor_float_writers(void)
     TEST_ASSERT(ret == WOLFCOSE_E_BUFFER_TOO_SMALL && ctx.idx == 0u,
                 "reject double writer undersized output");
 
+#ifdef WOLFCOSE_FORCE_FAILURE
+    ret = wc_CBOR_EncoderInit(&ctx, buf, sizeof(buf));
+    if (ret == WOLFCOSE_SUCCESS) {
+        wolfForceFailure_Set(WOLF_FAIL_FLOAT_LAYOUT);
+        ret = wc_CBOR_EncodeFloat(&ctx, 1.0f);
+    }
+    TEST_ASSERT(ret == WOLFCOSE_E_UNSUPPORTED && ctx.idx == 0u,
+                "float writer rejects an unexpected object layout");
+    ret = wc_CBOR_EncoderInit(&ctx, buf, sizeof(buf));
+    if (ret == WOLFCOSE_SUCCESS) {
+        wolfForceFailure_Set(WOLF_FAIL_FLOAT_LAYOUT);
+        ret = wc_CBOR_EncodeDouble(&ctx, 1.0);
+    }
+    TEST_ASSERT(ret == WOLFCOSE_E_UNSUPPORTED && ctx.idx == 0u,
+                "double writer rejects an unexpected object layout");
+    wolfForceFailure_Clear();
+#endif
+
     ret = wc_CBOR_DecoderInit(&ctx, buf, sizeof(buf));
     if (ret == WOLFCOSE_SUCCESS) {
         ret = wc_CBOR_EncodeFloat(&ctx, 1.0f);
@@ -1582,6 +1603,99 @@ static void test_cbor_decode_label(void)
                 "label text null safe");
 }
 
+/* A failed public encode or decode call must leave the cursor where it was,
+ * so a caller can retry another type or skip an optional field. */
+static void test_cbor_failed_call_keeps_cursor(void)
+{
+    static const uint8_t bytes[] = { 0x01u, 0x02u, 0x03u, 0x04u };
+    static const uint8_t textItem[] = { 0x62u, 0x68u, 0x69u };
+    static const uint8_t truncBstr[] = { 0x01u, 0x44u, 0x01u };
+    static const uint8_t arrayItem[] = { 0x82u, 0x01u, 0x02u };
+    static const uint8_t badNested[] = { 0x82u, 0x01u, 0x5Fu };
+    static const uint8_t prefixBadNested[] = { 0x01u, 0x82u, 0x01u, 0x5Fu };
+    static const uint8_t badUtf8[] = { 0x00u, 0x61u, 0xFFu };
+    uint8_t buf[8];
+    WOLFCOSE_CBOR_CTX ctx;
+    WOLFCOSE_CBOR_LABEL label;
+    WOLFCOSE_CBOR_ITEM item;
+    const uint8_t* data = NULL;
+    size_t dataLen = 0;
+    size_t count = 0;
+    uint64_t uval = 0;
+    int64_t ival = 0;
+    int ret;
+
+    (void)memset(buf, 0xEE, sizeof(buf));
+    ctx.buf = buf; ctx.cbuf = NULL; ctx.bufSz = 3; ctx.idx = 0;
+    ret = wc_CBOR_EncodeBstr(&ctx, bytes, sizeof(bytes));
+    TEST_ASSERT((ret == WOLFCOSE_E_BUFFER_TOO_SMALL) && (ctx.idx == 0u),
+                "bstr overflow keeps cursor");
+    ret = wc_CBOR_EncodeTstr(&ctx, (const uint8_t*)"abcd", 4u);
+    TEST_ASSERT((ret == WOLFCOSE_E_BUFFER_TOO_SMALL) && (ctx.idx == 0u),
+                "tstr overflow keeps cursor");
+    ret = wc_CBOR_EncodeUint(&ctx, 7u);
+    TEST_ASSERT((ret == 0) && (ctx.idx == 1u) && (buf[0] == 0x07u),
+                "encode after overflow starts at the kept cursor");
+    ret = wc_CBOR_EncodeBstr(&ctx, bytes, 2u);
+    TEST_ASSERT((ret == WOLFCOSE_E_BUFFER_TOO_SMALL) && (ctx.idx == 1u),
+                "overflow after a prefix keeps the nonzero cursor");
+
+    ctx.buf = NULL; ctx.cbuf = textItem; ctx.bufSz = sizeof(textItem);
+    ctx.idx = 0;
+    ret = wc_CBOR_DecodeUint(&ctx, &uval);
+    TEST_ASSERT((ret == WOLFCOSE_E_CBOR_TYPE) && (ctx.idx == 0u),
+                "uint type mismatch keeps cursor");
+    ret = wc_CBOR_DecodeInt(&ctx, &ival);
+    TEST_ASSERT((ret == WOLFCOSE_E_CBOR_TYPE) && (ctx.idx == 0u),
+                "int type mismatch keeps cursor");
+    ret = wc_CBOR_DecodeBstr(&ctx, &data, &dataLen);
+    TEST_ASSERT((ret == WOLFCOSE_E_CBOR_TYPE) && (ctx.idx == 0u),
+                "bstr type mismatch keeps cursor");
+    ret = wc_CBOR_DecodeArrayStart(&ctx, &count);
+    TEST_ASSERT((ret == WOLFCOSE_E_CBOR_TYPE) && (ctx.idx == 0u),
+                "array type mismatch keeps cursor");
+    ret = wc_CBOR_DecodeTag(&ctx, &uval);
+    TEST_ASSERT((ret == WOLFCOSE_E_CBOR_TYPE) && (ctx.idx == 0u),
+                "tag type mismatch keeps cursor");
+    ret = wc_CBOR_DecodeTstr(&ctx, &data, &dataLen);
+    TEST_ASSERT((ret == 0) && (dataLen == 2u) && (ctx.idx == 3u),
+                "fallback decode reads the same item");
+
+    ctx.cbuf = arrayItem; ctx.bufSz = sizeof(arrayItem); ctx.idx = 0;
+    ret = wc_CBOR_DecodeMapStart(&ctx, &count);
+    TEST_ASSERT((ret == WOLFCOSE_E_CBOR_TYPE) && (ctx.idx == 0u),
+                "map type mismatch keeps cursor");
+    ret = wc_CBOR_DecodeLabel(&ctx, &label);
+    TEST_ASSERT((ret == WOLFCOSE_E_CBOR_TYPE) && (ctx.idx == 0u),
+                "label type mismatch keeps cursor");
+
+    ctx.cbuf = truncBstr; ctx.bufSz = sizeof(truncBstr); ctx.idx = 1;
+    ret = wc_CBOR_DecodeBstr(&ctx, &data, &dataLen);
+    TEST_ASSERT((ret == WOLFCOSE_E_CBOR_MALFORMED) && (ctx.idx == 1u),
+                "truncated bstr keeps cursor");
+
+    ctx.cbuf = badUtf8; ctx.bufSz = sizeof(badUtf8); ctx.idx = 1;
+    ret = wc_CBOR_DecodeHead(&ctx, &item);
+    TEST_ASSERT((ret == WOLFCOSE_E_CBOR_MALFORMED) && (ctx.idx == 1u),
+                "invalid text head keeps cursor");
+
+    ctx.cbuf = badNested; ctx.bufSz = sizeof(badNested); ctx.idx = 0;
+    ret = wc_CBOR_Skip(&ctx);
+    TEST_ASSERT((ret != 0) && (ctx.idx == 0u),
+                "failed nested skip keeps cursor");
+    ret = wc_CBOR_SkipItem(&ctx, &data, &dataLen);
+    TEST_ASSERT((ret != 0) && (ctx.idx == 0u),
+                "failed skip item keeps cursor");
+
+    ctx.cbuf = prefixBadNested; ctx.bufSz = sizeof(prefixBadNested);
+    ctx.idx = 0;
+    ret = wc_CBOR_Skip(&ctx);
+    TEST_ASSERT((ret == 0) && (ctx.idx == 1u), "skip the valid prefix item");
+    ret = wc_CBOR_Skip(&ctx);
+    TEST_ASSERT((ret != 0) && (ctx.idx == 1u),
+                "failed nested skip keeps the nonzero cursor");
+}
+
 int test_cbor(void)
 {
     g_failures = 0;
@@ -1594,6 +1708,7 @@ int test_cbor(void)
     test_cbor_ctx_init();
     test_cbor_skip_item();
     test_cbor_decode_label();
+    test_cbor_failed_call_keeps_cursor();
     test_cbor_nested();
     test_cbor_skip();
     test_cbor_skip_depth();

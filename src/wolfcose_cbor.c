@@ -30,6 +30,40 @@
 
 #include "wolfcose_internal.h"
 #include <wolfssl/wolfcrypt/memory.h>  /* XMEMCPY */
+#ifdef WOLFCOSE_FLOAT
+#include <float.h>
+/* The float encoders copy host bits straight into CBOR binary32/binary64.
+ * Every C compiler's float.h defines FLT_RADIX; analyzers without system
+ * headers skip the check. */
+#if defined(FLT_RADIX)
+/* Annex F, a compiler format macro, or a compiler that only uses IEC 60559
+ * objects fixes the representation; WOLFCOSE_FLOAT_IEEE754 asserts it. */
+#if defined(__STDC_IEC_559__) || defined(__clang__) || defined(_MSC_VER) || \
+    defined(WOLFCOSE_FLOAT_IEEE754)
+    #define WOLFCOSE_FLOAT_HOST_IEEE754
+#elif defined(__FLT_IS_IEC_60559__) && defined(__DBL_IS_IEC_60559__)
+    #if (__FLT_IS_IEC_60559__ > 0) && (__DBL_IS_IEC_60559__ > 0)
+        #define WOLFCOSE_FLOAT_HOST_IEEE754
+    #endif
+#elif defined(__GCC_IEC_559)
+    #if (__GCC_IEC_559 > 0)
+        #define WOLFCOSE_FLOAT_HOST_IEEE754
+    #endif
+#endif
+#if !defined(WOLFCOSE_FLOAT_HOST_IEEE754)
+    #error "WOLFCOSE_FLOAT requires IEC 60559 float and double objects"
+#endif
+#if (FLT_RADIX != 2) || (FLT_MANT_DIG != 24) || (FLT_MAX_EXP != 128) || \
+    (DBL_MANT_DIG != 53) || (DBL_MAX_EXP != 1024)
+    #error "WOLFCOSE_FLOAT requires IEEE 754 binary32 float and binary64 double"
+#endif
+#if defined(__FLOAT_WORD_ORDER__) && defined(__BYTE_ORDER__)
+    #if (__FLOAT_WORD_ORDER__ != __BYTE_ORDER__)
+        #error "WOLFCOSE_FLOAT requires float words in integer byte order"
+    #endif
+#endif
+#endif
+#endif
 
 #if defined(WOLFCOSE_CBOR_DECODE)
 static int wolfCose_CBOR_AllowsNonpreferred(uint32_t decodeFlags)
@@ -267,6 +301,8 @@ int wolfCose_CBOR_DecodeHead_ex(WOLFCOSE_CBOR_CTX* ctx,
     int ret;
     uint8_t ib;
     uint8_t ai;
+    size_t remaining;
+    size_t start;
 
     if ((ctx == NULL) || (ctx->cbuf == NULL) || (item == NULL) ||
         (WOLFCOSE_COSE_DECODE_FLAGS_VALID(decodeFlags) == 0)) {
@@ -276,6 +312,7 @@ int wolfCose_CBOR_DecodeHead_ex(WOLFCOSE_CBOR_CTX* ctx,
         ret = WOLFCOSE_E_CBOR_MALFORMED;
     }
     else {
+        start = ctx->idx;
         ib = ctx->cbuf[ctx->idx];
         ctx->idx++;
 
@@ -363,7 +400,8 @@ int wolfCose_CBOR_DecodeHead_ex(WOLFCOSE_CBOR_CTX* ctx,
         if (ret == WOLFCOSE_SUCCESS) {
             if ((item->majorType == WOLFCOSE_CBOR_BSTR) ||
                 (item->majorType == WOLFCOSE_CBOR_TSTR)) {
-                if (item->val > (uint64_t)(ctx->bufSz - ctx->idx)) {
+                remaining = ctx->bufSz - ctx->idx;
+                if (item->val > (uint64_t)remaining) {
                     ret = WOLFCOSE_E_CBOR_MALFORMED;
                 }
                 else {
@@ -377,6 +415,10 @@ int wolfCose_CBOR_DecodeHead_ex(WOLFCOSE_CBOR_CTX* ctx,
                     }
                 }
             }
+        }
+        /* A failed decode leaves the cursor where it started. */
+        if (ret != WOLFCOSE_SUCCESS) {
+            ctx->idx = start;
         }
     }
     return ret;
@@ -428,9 +470,16 @@ static int wolfCose_CBOR_EncodeBytes(WOLFCOSE_CBOR_CTX* ctx,
         ret = WOLFCOSE_E_INVALID_ARG;
     }
     else {
+        size_t start = 0u;
+
+        if (ctx != NULL) {
+            start = ctx->idx;
+        }
         ret = wolfCose_CBOR_EncodeHead(ctx, majorType, (uint64_t)len);
         if (ret == WOLFCOSE_SUCCESS) {
             if (len > (ctx->bufSz - ctx->idx)) {
+                /* Leave no dangling head behind a failed write. */
+                ctx->idx = start;
                 ret = WOLFCOSE_E_BUFFER_TOO_SMALL;
             }
             else {
@@ -523,6 +572,25 @@ int wc_CBOR_EncodeNull(WOLFCOSE_CBOR_CTX* ctx)
 }
 
 #ifdef WOLFCOSE_FLOAT
+/* Not every compiler reports float word order, so check the copied layout. */
+static int wolfCose_CBOR_FloatLayoutOk(void)
+{
+    const float f = 1.0f + FLT_EPSILON;
+    const double d = 1.0 + DBL_EPSILON;
+    uint32_t fBits = 0u;
+    uint64_t dBits = 0u;
+
+    int ret = 0;
+
+    (void)XMEMCPY((void*)&fBits, (const void*)&f, sizeof(fBits));
+    (void)XMEMCPY((void*)&dBits, (const void*)&d, sizeof(dBits));
+    if ((fBits == 0x3F800001u) &&
+        (dBits == (((uint64_t)0x3FF00000u << 32) | 1u))) {
+        INJECT_FAILURE(WOLF_FAIL_FLOAT_LAYOUT, 0, ret = 1);
+    }
+    return ret;
+}
+
 int wc_CBOR_EncodeFloat(WOLFCOSE_CBOR_CTX* ctx, float val)
 {
     int ret;
@@ -530,6 +598,9 @@ int wc_CBOR_EncodeFloat(WOLFCOSE_CBOR_CTX* ctx, float val)
 
     if (wolfCose_CBOR_IsEncodeContext(ctx) == 0) {
         ret = WOLFCOSE_E_INVALID_ARG;
+    }
+    else if (wolfCose_CBOR_FloatLayoutOk() == 0) {
+        ret = WOLFCOSE_E_UNSUPPORTED;
     }
     else if (wolfCose_CBOR_HasRoom(ctx, 5u) == 0) {
         ret = WOLFCOSE_E_BUFFER_TOO_SMALL;
@@ -552,6 +623,9 @@ int wc_CBOR_EncodeDouble(WOLFCOSE_CBOR_CTX* ctx, double val)
 
     if (wolfCose_CBOR_IsEncodeContext(ctx) == 0) {
         ret = WOLFCOSE_E_INVALID_ARG;
+    }
+    else if (wolfCose_CBOR_FloatLayoutOk() == 0) {
+        ret = WOLFCOSE_E_UNSUPPORTED;
     }
     else if (wolfCose_CBOR_HasRoom(ctx, 9u) == 0) {
         ret = WOLFCOSE_E_BUFFER_TOO_SMALL;
@@ -599,6 +673,8 @@ int wolfCose_CBOR_DecodeUint_ex(WOLFCOSE_CBOR_CTX* ctx, uint64_t* val,
         ret = WOLFCOSE_E_INVALID_ARG;
     }
     else {
+        size_t start = ctx->idx;
+
         ret = wolfCose_CBOR_DecodeHead_ex(ctx, &item, decodeFlags);
         if (ret == WOLFCOSE_SUCCESS) {
             if (item.majorType != WOLFCOSE_CBOR_UINT) {
@@ -607,6 +683,9 @@ int wolfCose_CBOR_DecodeUint_ex(WOLFCOSE_CBOR_CTX* ctx, uint64_t* val,
             else {
                 *val = item.val;
             }
+        }
+        if (ret != WOLFCOSE_SUCCESS) {
+            ctx->idx = start;
         }
     }
     return ret;
@@ -627,6 +706,8 @@ int wolfCose_CBOR_DecodeInt_ex(WOLFCOSE_CBOR_CTX* ctx, int64_t* val,
         ret = WOLFCOSE_E_INVALID_ARG;
     }
     else {
+        size_t start = ctx->idx;
+
         ret = wolfCose_CBOR_DecodeHead_ex(ctx, &item, decodeFlags);
         if (ret == WOLFCOSE_SUCCESS) {
             if (item.majorType == WOLFCOSE_CBOR_UINT) {
@@ -650,6 +731,9 @@ int wolfCose_CBOR_DecodeInt_ex(WOLFCOSE_CBOR_CTX* ctx, int64_t* val,
                 ret = WOLFCOSE_E_CBOR_TYPE;
             }
         }
+        if (ret != WOLFCOSE_SUCCESS) {
+            ctx->idx = start;
+        }
     }
     return ret;
 }
@@ -671,6 +755,8 @@ static int wolfCose_CBOR_DecodeBytes_ex(WOLFCOSE_CBOR_CTX* ctx,
         ret = WOLFCOSE_E_INVALID_ARG;
     }
     else {
+        size_t start = ctx->idx;
+
         ret = wolfCose_CBOR_DecodeHead_ex(ctx, &item, decodeFlags);
         if (ret == WOLFCOSE_SUCCESS) {
             if (item.majorType != majorType) {
@@ -680,6 +766,9 @@ static int wolfCose_CBOR_DecodeBytes_ex(WOLFCOSE_CBOR_CTX* ctx,
                 *data = item.data;
                 *dataLen = item.dataLen;
             }
+        }
+        if (ret != WOLFCOSE_SUCCESS) {
+            ctx->idx = start;
         }
     }
     return ret;
@@ -722,8 +811,13 @@ static int wolfCose_CBOR_DecodeContainerStart_ex(WOLFCOSE_CBOR_CTX* ctx,
         ret = WOLFCOSE_E_INVALID_ARG;
     }
     else {
+        size_t start = ctx->idx;
+
         ret = wolfCose_CBOR_DecodeHead_ex(ctx, &item, decodeFlags);
         if (ret == WOLFCOSE_SUCCESS) {
+            size_t remaining = ctx->bufSz - ctx->idx;
+            size_t pairRoom = remaining / 2u;
+
             if (item.majorType != majorType) {
                 ret = WOLFCOSE_E_CBOR_TYPE;
             }
@@ -731,15 +825,17 @@ static int wolfCose_CBOR_DecodeContainerStart_ex(WOLFCOSE_CBOR_CTX* ctx,
              * least two bytes per pair. These checks also reject counts that
              * would not fit in size_t. */
             else if (((majorType == WOLFCOSE_CBOR_ARRAY) &&
-                      (item.val > (uint64_t)(ctx->bufSz - ctx->idx))) ||
+                      (item.val > (uint64_t)remaining)) ||
                      ((majorType == WOLFCOSE_CBOR_MAP) &&
-                      (item.val >
-                       (uint64_t)((ctx->bufSz - ctx->idx) / 2u)))) {
+                      (item.val > (uint64_t)pairRoom))) {
                 ret = WOLFCOSE_E_CBOR_MALFORMED;
             }
             else {
                 *count = (size_t)item.val;
             }
+        }
+        if (ret != WOLFCOSE_SUCCESS) {
+            ctx->idx = start;
         }
     }
     return ret;
@@ -779,6 +875,8 @@ int wolfCose_CBOR_DecodeTag_ex(WOLFCOSE_CBOR_CTX* ctx, uint64_t* tag,
         ret = WOLFCOSE_E_INVALID_ARG;
     }
     else {
+        size_t start = ctx->idx;
+
         ret = wolfCose_CBOR_DecodeHead_ex(ctx, &item, decodeFlags);
         if (ret == WOLFCOSE_SUCCESS) {
             if (item.majorType != WOLFCOSE_CBOR_TAG) {
@@ -787,6 +885,9 @@ int wolfCose_CBOR_DecodeTag_ex(WOLFCOSE_CBOR_CTX* ctx, uint64_t* tag,
             else {
                 *tag = item.val;
             }
+        }
+        if (ret != WOLFCOSE_SUCCESS) {
+            ctx->idx = start;
         }
     }
     return ret;
@@ -814,6 +915,8 @@ int wolfCose_CBOR_Skip_ex(WOLFCOSE_CBOR_CTX* ctx, uint32_t decodeFlags)
     else {
         unsigned int depth = 0u;
         size_t remaining = 1; /* Start: need to skip 1 item */
+        size_t start = ctx->idx;
+
         ret = WOLFCOSE_SUCCESS;
 
         while ((remaining > 0u) && (ret == WOLFCOSE_SUCCESS)) {
@@ -875,6 +978,9 @@ int wolfCose_CBOR_Skip_ex(WOLFCOSE_CBOR_CTX* ctx, uint32_t decodeFlags)
                 remaining = stack[depth];
             }
         }
+        if (ret != WOLFCOSE_SUCCESS) {
+            ctx->idx = start;
+        }
     }
     return ret;
 }
@@ -916,6 +1022,8 @@ int wolfCose_CBOR_DecodeLabel_ex(WOLFCOSE_CBOR_CTX* ctx,
         ret = WOLFCOSE_E_INVALID_ARG;
     }
     else {
+        size_t start = ctx->idx;
+
         ret = wolfCose_CBOR_DecodeHead_ex(ctx, &item, decodeFlags);
         if (ret == WOLFCOSE_SUCCESS) {
             label->val = 0;
@@ -950,6 +1058,9 @@ int wolfCose_CBOR_DecodeLabel_ex(WOLFCOSE_CBOR_CTX* ctx,
                 /* RFC 9052: label = int / tstr, nothing else. */
                 ret = WOLFCOSE_E_CBOR_TYPE;
             }
+        }
+        if (ret != WOLFCOSE_SUCCESS) {
+            ctx->idx = start;
         }
     }
     return ret;

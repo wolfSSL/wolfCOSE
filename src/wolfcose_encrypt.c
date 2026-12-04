@@ -91,6 +91,49 @@ static int wolfCose_ValidateRecipientKeyAlg(const WOLFCOSE_KEY* key,
 }
 
 #if defined(WOLFCOSE_ENCRYPT_ENCRYPT)
+/* Encode the unprotected header map of a direct or key-wrap recipient. */
+static int wolfCose_EncodeRecipientHdr(WOLFCOSE_CBOR_CTX* ctx,
+    const WOLFCOSE_RECIPIENT* recipient)
+{
+    int ret;
+    size_t mapEntries = 0u;
+    int emitAlg = 0;
+
+    if (recipient->algId == WOLFCOSE_ALG_DIRECT) {
+        emitAlg = 1;
+    }
+#if defined(WOLFCOSE_KEY_WRAP)
+    else if (wolfCose_IsKeyWrapAlg(recipient->algId) != 0) {
+        emitAlg = 1;
+    }
+#endif
+    else {
+        /* No action required */
+    }
+    if (emitAlg != 0) {
+        mapEntries++;
+    }
+    if ((recipient->kid != NULL) && (recipient->kidLen > 0u)) {
+        mapEntries++;
+    }
+    ret = wc_CBOR_EncodeMapStart(ctx, mapEntries);
+    if ((ret == WOLFCOSE_SUCCESS) && (emitAlg != 0)) {
+        ret = wc_CBOR_EncodeInt(ctx, WOLFCOSE_HDR_ALG);
+        if (ret == WOLFCOSE_SUCCESS) {
+            ret = wc_CBOR_EncodeInt(ctx, recipient->algId);
+        }
+    }
+    if ((ret == WOLFCOSE_SUCCESS) && (recipient->kid != NULL) &&
+        (recipient->kidLen > 0u)) {
+        ret = wc_CBOR_EncodeInt(ctx, WOLFCOSE_HDR_KID);
+        if (ret == WOLFCOSE_SUCCESS) {
+            ret = wc_CBOR_EncodeBstr(ctx, recipient->kid, recipient->kidLen);
+        }
+    }
+
+    return ret;
+}
+
 /**
  * wc_CoseEncrypt_Encrypt - Create a COSE_Encrypt message (RFC 9052 Section 5.1)
  *
@@ -114,14 +157,18 @@ int wc_CoseEncrypt_Encrypt(const WOLFCOSE_RECIPIENT* recipients,
     WC_RNG* rng)
 {
     int ret = WOLFCOSE_SUCCESS;
+    int scratchUsed = 0;
     WOLFCOSE_CBOR_CTX ctx;
     uint8_t protectedBuf[WOLFCOSE_PROTECTED_HDR_MAX];
     size_t protectedLen = 0;
     uint8_t recipientProtectedBuf[WOLFCOSE_PROTECTED_HDR_MAX];
     size_t recipientProtectedLen = 0;
     size_t encStructLen = 0;
-#if defined(WOLFCOSE_HAVE_AESGCM) || defined(WOLFCOSE_HAVE_AESCCM)
+#if defined(WOLFCOSE_HAVE_AESGCM) || defined(WOLFCOSE_HAVE_AESCCM) || \
+    defined(WOLFCOSE_KEY_WRAP)
     Aes aes;
+#endif
+#if defined(WOLFCOSE_HAVE_AESGCM) || defined(WOLFCOSE_HAVE_AESCCM)
     int aesInited = 0;
 #endif
     size_t keyLen = 0;
@@ -180,6 +227,23 @@ int wc_CoseEncrypt_Encrypt(const WOLFCOSE_RECIPIENT* recipients,
         ret = WOLFCOSE_E_INVALID_ARG;
     }
 #endif
+    if ((ret == WOLFCOSE_SUCCESS) &&
+        (wolfCose_ScratchOverlaps(scratch, scratchSz, payload, payloadLen,
+            detachedPayload, detachedLen, extAad, extAadLen, out, outSz) != 0)) {
+        ret = WOLFCOSE_E_INVALID_ARG;
+    }
+    for (i = 0u; (ret == WOLFCOSE_SUCCESS) && (i < recipientCount); i++) {
+#ifdef WOLFCOSE_CHECK_WORD32_LEN
+        if (wolfCose_LenFitsWord32(recipients[i].kidLen) == 0) {
+            ret = WOLFCOSE_E_INVALID_ARG;
+        }
+#endif
+        if ((ret == WOLFCOSE_SUCCESS) &&
+            (wolfCose_ScratchOverlaps(scratch, scratchSz, recipients[i].kid,
+                recipients[i].kidLen, NULL, 0u, NULL, 0u, NULL, 0u) != 0)) {
+            ret = WOLFCOSE_E_INVALID_ARG;
+        }
+    }
 
     /* Reject inconsistent (kid, kidLen) per recipient to avoid silently
      * dropping the identifier. */
@@ -229,6 +293,21 @@ int wc_CoseEncrypt_Encrypt(const WOLFCOSE_RECIPIENT* recipients,
         if ((ret == WOLFCOSE_SUCCESS) && (ivLen != expectedNonceLen)) {
             ret = WOLFCOSE_E_INVALID_ARG;
         }
+    }
+    /* The IV is checked once the nonce length has bounded ivLen. */
+    if ((ret == WOLFCOSE_SUCCESS) &&
+        (wolfCose_ScratchOverlaps(scratch, scratchSz, iv, ivLen,
+            NULL, 0u, NULL, 0u, NULL, 0u) != 0)) {
+        ret = WOLFCOSE_E_INVALID_ARG;
+    }
+    if ((ret == WOLFCOSE_SUCCESS) &&
+        (wolfCose_ScratchOverlaps(scratch, scratchSz,
+            (const uint8_t*)outLen, sizeof(*outLen),
+            NULL, 0u, NULL, 0u, NULL, 0u) != 0)) {
+        ret = WOLFCOSE_E_INVALID_ARG;
+    }
+    if (ret == WOLFCOSE_SUCCESS) {
+        scratchUsed = 1;
     }
 
     /* Validate first recipient and determine key mode. */
@@ -329,7 +408,7 @@ int wc_CoseEncrypt_Encrypt(const WOLFCOSE_RECIPIENT* recipients,
                 ret = WOLFCOSE_E_COSE_BAD_ALG;
             }
             else if ((recipients[i].key == NULL) ||
-                     (recipients[i].key->kty != WOLFCOSE_KTY_SYMMETRIC)) {
+                     (wolfCose_KeyIsSymmetric(recipients[i].key) == 0)) {
                 ret = WOLFCOSE_E_COSE_KEY_TYPE;
             }
             else {
@@ -359,7 +438,7 @@ int wc_CoseEncrypt_Encrypt(const WOLFCOSE_RECIPIENT* recipients,
     if (ret == WOLFCOSE_SUCCESS) {
         /* Direct key: recipient key is symmetric */
         if ((recipients[0].key == NULL) ||
-            (recipients[0].key->kty != WOLFCOSE_KTY_SYMMETRIC) ||
+            (wolfCose_KeyIsSymmetric(recipients[0].key) == 0) ||
             (recipients[0].key->key.symm.keyLen != keyLen)) {
             ret = WOLFCOSE_E_COSE_KEY_TYPE;
         }
@@ -554,7 +633,7 @@ int wc_CoseEncrypt_Encrypt(const WOLFCOSE_RECIPIENT* recipients,
 
     /* [3] recipients array */
     if (ret == WOLFCOSE_SUCCESS) {
-        ret = wc_CBOR_EncodeArrayStart(&ctx, (uint64_t)recipientCount);
+        ret = wc_CBOR_EncodeArrayStart(&ctx, recipientCount);
     }
 
     /* Encode each recipient */
@@ -569,6 +648,10 @@ int wc_CoseEncrypt_Encrypt(const WOLFCOSE_RECIPIENT* recipients,
                 recipients[i].kid, recipients[i].kidLen,
                 recipientProtectedBuf, sizeof(recipientProtectedBuf),
                 &recipientProtectedLen);
+            /* The fixed header buffer, not out, limits the kid here. */
+            if (ret == WOLFCOSE_E_BUFFER_TOO_SMALL) {
+                ret = WOLFCOSE_E_INVALID_ARG;
+            }
             if (ret == WOLFCOSE_SUCCESS) {
                 ret = wolfCose_Hpke0BuildRecipientInfo(contentAlgId,
                     recipientProtectedBuf, recipientProtectedLen,
@@ -648,48 +731,7 @@ int wc_CoseEncrypt_Encrypt(const WOLFCOSE_RECIPIENT* recipients,
             }
             else
 #endif
-            if (ret == WOLFCOSE_SUCCESS) {
-                size_t mapEntries = 0u;
-                int emitAlg = 0;
-
-                if (recipients[i].algId == WOLFCOSE_ALG_DIRECT) {
-                    emitAlg = 1;
-                }
-#if defined(WOLFCOSE_KEY_WRAP)
-                else if (wolfCose_IsKeyWrapAlg(recipients[i].algId) != 0) {
-                    emitAlg = 1;
-                }
-#endif
-                else {
-                    /* No action required */
-                }
-                if (emitAlg != 0) {
-                    mapEntries++;
-                }
-                if ((recipients[i].kid != NULL) &&
-                    (recipients[i].kidLen > 0u)) {
-                    mapEntries++;
-                }
-                ret = wc_CBOR_EncodeMapStart(&ctx, mapEntries);
-                if ((ret == WOLFCOSE_SUCCESS) && (emitAlg != 0)) {
-                    ret = wc_CBOR_EncodeInt(&ctx, WOLFCOSE_HDR_ALG);
-                    if (ret == WOLFCOSE_SUCCESS) {
-                        ret = wc_CBOR_EncodeInt(&ctx, recipients[i].algId);
-                    }
-                }
-                if ((ret == WOLFCOSE_SUCCESS) &&
-                    (recipients[i].kid != NULL) &&
-                    (recipients[i].kidLen > 0u)) {
-                    ret = wc_CBOR_EncodeInt(&ctx, WOLFCOSE_HDR_KID);
-                    if (ret == WOLFCOSE_SUCCESS) {
-                        ret = wc_CBOR_EncodeBstr(&ctx, recipients[i].kid,
-                                                recipients[i].kidLen);
-                    }
-                }
-            }
-            else {
-                /* Encoding stopped after an earlier error. */
-            }
+            ret = wolfCose_EncodeRecipientHdr(&ctx, &recipients[i]);
         }
 
         /* [2] wrapped CEK. Direct and ECDH-ES use an empty bstr; key wrap and
@@ -704,7 +746,7 @@ int wc_CoseEncrypt_Encrypt(const WOLFCOSE_RECIPIENT* recipients,
                 if ((ret == WOLFCOSE_SUCCESS) &&
                     ((ctx.idx > ctx.bufSz) ||
                      (hpkeCiphertextLen > (ctx.bufSz - ctx.idx)))) {
-                    ret = WOLFCOSE_E_CBOR_OVERFLOW;
+                    ret = WOLFCOSE_E_BUFFER_TOO_SMALL;
                 }
                 if (ret == WOLFCOSE_SUCCESS) {
                     ret = wolfCose_Hpke0Seal(&hpkeSealCtx, recipients[i].key,
@@ -720,11 +762,19 @@ int wc_CoseEncrypt_Encrypt(const WOLFCOSE_RECIPIENT* recipients,
 #endif
 #if defined(WOLFCOSE_KEY_WRAP)
             if (useKeyWrap != 0) {
+                /* The content cipher is done; reuse its Aes for the KEK. */
+#if defined(WOLFCOSE_HAVE_AESGCM) || defined(WOLFCOSE_HAVE_AESCCM)
+                if (aesInited != 0) {
+                    (void)wc_AesFree(&aes);
+                    (void)wolfCose_ForceZero(&aes, sizeof(aes));
+                    aesInited = 0;
+                }
+#endif
                 ret = wolfCose_KeyWrap(recipients[i].algId,
                                         recipients[i].key,
                                         cekKeyWrap, keyLen,
                                         wrappedCek, sizeof(wrappedCek),
-                                        &wrappedCekLen);
+                                        &wrappedCekLen, &aes);
                 if (ret == WOLFCOSE_SUCCESS) {
                     ret = wc_CBOR_EncodeBstr(&ctx, wrappedCek, wrappedCekLen);
                 }
@@ -765,7 +815,7 @@ int wc_CoseEncrypt_Encrypt(const WOLFCOSE_RECIPIENT* recipients,
     (void)wolfCose_ForceZero(cekHpke, sizeof(cekHpke));
     (void)wolfCose_ForceZero(hpkeEnc, sizeof(hpkeEnc));
 #endif
-    if (scratch != NULL) {
+    if ((scratch != NULL) && (scratchUsed != 0)) {
         (void)wolfCose_ForceZero(scratch, scratchSz);
     }
     if ((ret != WOLFCOSE_SUCCESS) && (out != NULL)) {
@@ -777,6 +827,46 @@ int wc_CoseEncrypt_Encrypt(const WOLFCOSE_RECIPIENT* recipients,
 #endif /* WOLFCOSE_ENCRYPT_ENCRYPT */
 
 #if defined(WOLFCOSE_ENCRYPT_DECRYPT)
+#if defined(WOLFCOSE_ECDH_ES_DIRECT) && defined(HAVE_ECC) && defined(HAVE_HKDF)
+/* RFC 9052 Section 3: a receiver checks the protected bucket first. The
+ * protected header decode has already rejected duplicate labels. */
+static int wolfCose_DecodeProtectedEphemeralKey(const uint8_t* data,
+    size_t dataLen, int* crv, uint8_t* x, size_t xSz, size_t* xLen,
+    uint8_t* y, size_t ySz, size_t* yLen)
+{
+    int ret;
+    WOLFCOSE_CBOR_CTX pctx;
+    size_t mapCount = 0;
+    size_t mapCountBound = 0u;
+    size_t j;
+
+    ret = wc_CBOR_DecoderInit(&pctx, data, dataLen);
+    if (ret == WOLFCOSE_SUCCESS) {
+        ret = wc_CBOR_DecodeMapStart(&pctx, &mapCount);
+    }
+    /* The caller's protected header decode already rejected a larger map. */
+    mapCountBound = (mapCount < (size_t)WOLFCOSE_MAX_MAP_ITEMS) ? mapCount :
+        (size_t)WOLFCOSE_MAX_MAP_ITEMS;
+    for (j = 0; (ret == WOLFCOSE_SUCCESS) && (j < mapCountBound); j++) {
+        WOLFCOSE_CBOR_LABEL label;
+
+        ret = wc_CBOR_DecodeLabel(&pctx, &label);
+        if ((ret == WOLFCOSE_SUCCESS) &&
+            (wc_CBOR_LabelIsInt(&label, WOLFCOSE_HDR_EPHEMERAL_KEY) != 0)) {
+            ret = wolfCose_DecodeEphemeralKey(&pctx, crv, x, xSz, xLen,
+                                              y, ySz, yLen);
+        }
+        else if (ret == WOLFCOSE_SUCCESS) {
+            ret = wc_CBOR_Skip(&pctx);
+        }
+        else {
+            /* No action required */
+        }
+    }
+    return ret;
+}
+#endif
+
 /**
  * wc_CoseEncrypt_Decrypt - Decrypt a COSE_Encrypt message
  */
@@ -790,6 +880,7 @@ int wc_CoseEncrypt_Decrypt(const WOLFCOSE_RECIPIENT* recipient,
     uint8_t* plaintext, size_t plaintextSz, size_t* plaintextLen)
 {
     int ret = WOLFCOSE_SUCCESS;
+    int scratchUsed = 0;
     WOLFCOSE_CBOR_CTX ctx;
     WOLFCOSE_CBOR_ITEM item;
     uint64_t tag = 0;
@@ -801,9 +892,13 @@ int wc_CoseEncrypt_Decrypt(const WOLFCOSE_RECIPIENT* recipient,
     int ciphertextIsNull = 0;
     size_t encStructLen = 0;
     size_t recipientsCount = 0;
+    size_t recipientsCountBound = 0u;
     size_t i;
-#if defined(WOLFCOSE_HAVE_AESGCM) || defined(WOLFCOSE_HAVE_AESCCM)
+#if defined(WOLFCOSE_HAVE_AESGCM) || defined(WOLFCOSE_HAVE_AESCCM) || \
+    defined(WOLFCOSE_KEY_WRAP)
     Aes aes;
+#endif
+#if defined(WOLFCOSE_HAVE_AESGCM) || defined(WOLFCOSE_HAVE_AESCCM)
     int aesInited = 0;
 #endif
     int32_t alg = 0;
@@ -842,6 +937,7 @@ int wc_CoseEncrypt_Decrypt(const WOLFCOSE_RECIPIENT* recipient,
 #endif
 #if defined(WOLFCOSE_HPKE_0_KE_DECRYPT)
     uint8_t cekHpke[32];
+    int hpkeOpenFailed = 0;
     const uint8_t* hpkeWrappedCekData = NULL;
     size_t hpkeWrappedCekLen = 0u;
     size_t hpkeRecipientInfoLen = 0u;
@@ -872,6 +968,21 @@ int wc_CoseEncrypt_Decrypt(const WOLFCOSE_RECIPIENT* recipient,
         ret = WOLFCOSE_E_INVALID_ARG;
     }
 #endif
+    if ((ret == WOLFCOSE_SUCCESS) &&
+        (wolfCose_ScratchOverlaps(scratch, scratchSz, in, inSz,
+            detachedCt, detachedCtLen, extAad, extAadLen,
+            plaintext, plaintextSz) != 0)) {
+        ret = WOLFCOSE_E_INVALID_ARG;
+    }
+    if ((ret == WOLFCOSE_SUCCESS) &&
+        (wolfCose_ScratchOverlaps(scratch, scratchSz, (const uint8_t*)hdr,
+            sizeof(*hdr), (const uint8_t*)plaintextLen,
+            sizeof(*plaintextLen), NULL, 0u, NULL, 0u) != 0)) {
+        ret = WOLFCOSE_E_INVALID_ARG;
+    }
+    if (ret == WOLFCOSE_SUCCESS) {
+        scratchUsed = 1;
+    }
 
     if (ret == WOLFCOSE_SUCCESS) {
         (void)XMEMSET(hdr, 0, sizeof(*hdr));
@@ -950,6 +1061,10 @@ int wc_CoseEncrypt_Decrypt(const WOLFCOSE_RECIPIENT* recipient,
             }
         }
         else if (item.majorType == WOLFCOSE_CBOR_BSTR) {
+            /* A message with its own payload must not also take a detached one. */
+            if (detachedCt != NULL) {
+                ret = WOLFCOSE_E_INVALID_ARG;
+            }
             ciphertext = item.data;
             ciphertextLen = item.dataLen;
         }
@@ -961,6 +1076,10 @@ int wc_CoseEncrypt_Decrypt(const WOLFCOSE_RECIPIENT* recipient,
     /* [3] recipients array */
     if (ret == WOLFCOSE_SUCCESS) {
         ret = wc_CBOR_DecodeArrayStart(&ctx, &recipientsCount);
+    }
+    /* RFC 9052 Section 5.1: recipients is [+ COSE_recipient]. */
+    if ((ret == WOLFCOSE_SUCCESS) && (recipientsCount == 0u)) {
+        ret = WOLFCOSE_E_CBOR_MALFORMED;
     }
     if ((ret == WOLFCOSE_SUCCESS) && (recipientIndex >= recipientsCount)) {
         ret = WOLFCOSE_E_INVALID_ARG;
@@ -1084,18 +1203,32 @@ int wc_CoseEncrypt_Decrypt(const WOLFCOSE_RECIPIENT* recipient,
     if ((ret == WOLFCOSE_SUCCESS) &&
         (wolfCose_IsEcdhEsDirectAlg(recipientHdr.alg) != 0)) {
         size_t mapCount = 0;
+        size_t mapCountBound = 0u;
         size_t j;
         WOLFCOSE_HDR_STATE unprotState;
 
         wolfCose_HdrStateInit(&unprotState);
-        ret = wc_CBOR_DecodeMapStart(&ctx, &mapCount);
+        if (wolfCose_HdrStateContains(&recipientHdrState,
+                WOLFCOSE_HDR_EPHEMERAL_KEY) != 0) {
+            ret = wolfCose_DecodeProtectedEphemeralKey(recipientProtectedData,
+                recipientProtectedLen, &ephemCrv,
+                ephemPubX, sizeof(ephemPubX), &ephemPubXLen,
+                ephemPubY, sizeof(ephemPubY), &ephemPubYLen);
+            if (ret == WOLFCOSE_SUCCESS) {
+                haveEphemKey = 1;
+            }
+        }
+        if (ret == WOLFCOSE_SUCCESS) {
+            ret = wc_CBOR_DecodeMapStart(&ctx, &mapCount);
+        }
 
         if ((ret == WOLFCOSE_SUCCESS) && (mapCount > (size_t)WOLFCOSE_MAX_MAP_ITEMS)) {
             ret = WOLFCOSE_E_CBOR_MALFORMED;
             mapCount = 0; /* Coverity: clear tainted loop bound */
         }
 
-        for (j = 0; (ret == WOLFCOSE_SUCCESS) && (j < mapCount); j++) {
+        mapCountBound = mapCount;
+        for (j = 0; (ret == WOLFCOSE_SUCCESS) && (j < mapCountBound); j++) {
             WOLFCOSE_CBOR_LABEL label;
             const uint8_t* encodedLabel = NULL;
 
@@ -1245,11 +1378,13 @@ int wc_CoseEncrypt_Decrypt(const WOLFCOSE_RECIPIENT* recipient,
     }
 
 #if defined(WOLFCOSE_KEY_WRAP)
-    /* RFC 9053 Section 6.2.1 requires an empty protected header bucket for
-     * AES Key Wrap recipients. */
+    /* RFC 9053 Section 6.2.1 requires an empty bucket; RFC 9052 Section 3
+     * makes h'' and h'a0' both valid encodings of it. */
     if ((ret == WOLFCOSE_SUCCESS) &&
         (wolfCose_IsKeyWrapAlg(recipientAlgId) != 0) &&
-        (recipientProtectedLen != 0u)) {
+        (recipientProtectedLen != 0u) &&
+        ((recipientProtectedLen != 1u) ||
+         (recipientProtectedData[0] != 0xA0u))) {
         ret = WOLFCOSE_E_COSE_BAD_HDR;
     }
 #endif
@@ -1362,8 +1497,9 @@ int wc_CoseEncrypt_Decrypt(const WOLFCOSE_RECIPIENT* recipient,
     }
 
     /* Skip remaining recipients, then reject trailing data (RFC 8949 5.3.1). */
+    recipientsCountBound = recipientsCount;
     for (i = recipientIndex + 1u;
-         (ret == WOLFCOSE_SUCCESS) && (i < recipientsCount); i++) {
+         (ret == WOLFCOSE_SUCCESS) && (i < recipientsCountBound); i++) {
         int32_t skippedAlg = WOLFCOSE_ALG_UNSET;
 
         ret = wolfCose_DecodeSkippedRecipient(&ctx, &skippedAlg);
@@ -1404,6 +1540,13 @@ int wc_CoseEncrypt_Decrypt(const WOLFCOSE_RECIPIENT* recipient,
                 recipHpkeHdr.ek, recipHpkeHdr.ekLen,
                 hpkeWrappedCekData, hpkeWrappedCekLen,
                 cekHpke, sizeof(cekHpke));
+            /* A failed open still runs the content AEAD, under a zero CEK, so
+             * both layers fail the same way. */
+            if (ret == WOLFCOSE_E_COSE_DECRYPT_FAIL) {
+                (void)wolfCose_ForceZero(cekHpke, sizeof(cekHpke));
+                hpkeOpenFailed = 1;
+                ret = WOLFCOSE_SUCCESS;
+            }
         }
         if (ret == WOLFCOSE_SUCCESS) {
             decKey = cekHpke;
@@ -1445,14 +1588,14 @@ int wc_CoseEncrypt_Decrypt(const WOLFCOSE_RECIPIENT* recipient,
 #if defined(WOLFCOSE_KEY_WRAP)
     if ((ret == WOLFCOSE_SUCCESS) && (useKeyWrap != 0)) {
         if ((recipient->key == NULL) ||
-            (recipient->key->kty != WOLFCOSE_KTY_SYMMETRIC)) {
+            (wolfCose_KeyIsSymmetric(recipient->key) == 0)) {
             ret = WOLFCOSE_E_COSE_KEY_TYPE;
         }
         if (ret == WOLFCOSE_SUCCESS) {
             ret = wolfCose_KeyUnwrap(recipientAlgId, recipient->key,
                                       wrappedCekData, wrappedCekLen,
                                       cekKeyWrap, sizeof(cekKeyWrap),
-                                      &unwrappedCekLen);
+                                      &unwrappedCekLen, &aes);
         }
         if ((ret == WOLFCOSE_SUCCESS) && (unwrappedCekLen != keyLen)) {
             ret = WOLFCOSE_E_COSE_KEY_TYPE;
@@ -1465,7 +1608,7 @@ int wc_CoseEncrypt_Decrypt(const WOLFCOSE_RECIPIENT* recipient,
 #endif
     if (ret == WOLFCOSE_SUCCESS) {
         if ((recipient->key == NULL) ||
-            (recipient->key->kty != WOLFCOSE_KTY_SYMMETRIC) ||
+            (wolfCose_KeyIsSymmetric(recipient->key) == 0) ||
             (recipient->key->key.symm.keyLen != keyLen)) {
             ret = WOLFCOSE_E_COSE_KEY_TYPE;
         }
@@ -1587,6 +1730,11 @@ int wc_CoseEncrypt_Decrypt(const WOLFCOSE_RECIPIENT* recipient,
     else {
         /* No action required */
     }
+#if defined(WOLFCOSE_HPKE_0_KE_DECRYPT)
+    if (hpkeOpenFailed != 0) {
+        ret = WOLFCOSE_E_COSE_DECRYPT_FAIL;
+    }
+#endif
 
     /* Cleanup — always runs */
 #if defined(WOLFCOSE_HAVE_AESGCM) || defined(WOLFCOSE_HAVE_AESCCM)
@@ -1604,7 +1752,7 @@ int wc_CoseEncrypt_Decrypt(const WOLFCOSE_RECIPIENT* recipient,
 #if defined(WOLFCOSE_HPKE_0_KE_DECRYPT)
     (void)wolfCose_ForceZero(cekHpke, sizeof(cekHpke));
 #endif
-    if (scratch != NULL) {
+    if ((scratch != NULL) && (scratchUsed != 0)) {
         (void)wolfCose_ForceZero(scratch, scratchSz);
     }
 

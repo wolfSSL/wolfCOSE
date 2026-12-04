@@ -326,6 +326,8 @@ extern "C" {
 
 /**
  * \brief CBOR encoder/decoder context. Zero-copy cursor over a buffer.
+ *
+ * A public encode or decode call that fails leaves idx unchanged.
  */
 typedef struct WOLFCOSE_CBOR_CTX {
     uint8_t*       buf;   /**< Mutable buffer pointer (encode output) */
@@ -593,6 +595,9 @@ WOLFCOSE_API int wc_CBOR_EncodeFalse(WOLFCOSE_CBOR_CTX* ctx);
 WOLFCOSE_API int wc_CBOR_EncodeNull(WOLFCOSE_CBOR_CTX* ctx);
 
 #ifdef WOLFCOSE_FLOAT
+/* WOLFCOSE_FLOAT builds fail to compile unless float is IEEE 754 binary32
+ * and double is IEEE 754 binary64; an encoder returns WOLFCOSE_E_UNSUPPORTED
+ * if their bytes are not stored in integer byte order. */
 /** \brief Encode an IEEE 754 single-precision float. */
 WOLFCOSE_API int wc_CBOR_EncodeFloat(WOLFCOSE_CBOR_CTX* ctx, float val);
 
@@ -754,8 +759,8 @@ WOLFCOSE_API int wc_CBOR_Skip(WOLFCOSE_CBOR_CTX* ctx);
  * \param data     Output: pointer to the first byte of the skipped item.
  * \param dataLen  Output: encoded length of the skipped item.
  * \return WOLFCOSE_SUCCESS, WOLFCOSE_E_CBOR_MALFORMED for invalid UTF-8,
- *         or another negative error code. On failure the outputs are untouched
- *         and ctx->idx may have advanced, as with wc_CBOR_Skip().
+ *         or another negative error code. On failure the outputs and
+ *         ctx->idx are unchanged.
  */
 WOLFCOSE_API int wc_CBOR_SkipItem(WOLFCOSE_CBOR_CTX* ctx,
                                    const uint8_t** data, size_t* dataLen);
@@ -778,11 +783,11 @@ typedef struct WOLFCOSE_CBOR_LABEL {
 /**
  * \brief Decode a map label that may be an integer or a text string.
  *
- * Consumes one CBOR head. Major types 0 and 1 populate label->val with isText
- * 0; major type 3 consumes the text and populates label->text / label->textLen
- * with isText 1 and no copy. A byte string is fully consumed and rejected with
- * WOLFCOSE_E_CBOR_TYPE. For a tag or container, only its head is consumed; use
- * wc_CBOR_Skip() instead when the complete item must be skipped.
+ * On success, major types 0 and 1 populate label->val with isText 0; major
+ * type 3 consumes the text and populates label->text / label->textLen with
+ * isText 1 and no copy. On failure, including WOLFCOSE_E_CBOR_TYPE for a byte
+ * string, tag or container, ctx->idx is unchanged; call wc_CBOR_Skip() when
+ * the rejected item must be discarded.
  *
  * \param ctx    Decoder context.
  * \param label  Output: decoded label.
@@ -983,7 +988,16 @@ WOLFCOSE_API int wc_CoseKey_Encode(WOLFCOSE_KEY* key, uint8_t* out,
  * | WOLFCOSE_KEY_PUBLIC_ONLY | Emit the public half only: no `-4: d` for EC2
  *   or OKP, no `-3: d` / CRT factors for RSA, no `-2: priv` seed for an
  *   RFC 9964 AKP key. A symmetric key has no public half, so the whole key
- *   would be private material and WOLFCOSE_E_COSE_KEY_TYPE is returned. |
+ *   would be private material and WOLFCOSE_E_COSE_KEY_TYPE is returned. An
+ *   EC2 key that holds only d has no public half either and returns the
+ *   same error. |
+ *
+ * An EC2 key that holds only d, as decoded from {kty, crv, d}, encodes in
+ * that form without x and y. With WOLF_CRYPTO_CB_EXPORT_KEY, a d-only key
+ * bound to a device (devId set) is asked once for its public point and
+ * encodes with x and y; the call fails if the device cannot supply them. With
+ * WOLF_CRYPTO_CB_FIND as well, a WOLFCOSE_KEY_PUBLIC_ONLY request on any d-only
+ * key asks once, so a finder-routed device can supply the point.
  *
  * \param key     Key to encode.
  * \param out     Output buffer.
@@ -1052,9 +1066,9 @@ WOLFCOSE_API int wc_CoseKey_EncodeSize(const WOLFCOSE_KEY* key,
  * \brief Compute the exact encoded size wc_CoseKey_Encode_ex() would produce.
  *
  * Nothing is written and no key material is exported; only the component
- * lengths of the attached key are read. The result is exact, not an upper
- * bound, so it can be used to size a buffer or to reject an oversized key
- * before committing storage.
+ * lengths of the attached key are read. The result is exact whenever the
+ * matching encode succeeds, not an upper bound, so it can be used to size a
+ * buffer or to reject an oversized key before committing storage.
  *
  * \param key     Key to size.
  * \param outLen  Output: exact encoded size in bytes.
@@ -1120,6 +1134,8 @@ WOLFCOSE_API int wc_CoseKey_PeekInfo(const uint8_t* in, size_t inSz,
  *        key material is imported.
  *        An attached ECC object receiving private EC2 material must be
  *        freshly initialized, with no existing curve or key material.
+ *        RFC 9053 makes x and y optional in a private EC2 key; unless both
+ *        are present, only d is imported and a lone x or y is not used.
  *        When wolfCrypt's private importer uses an unsupported math layout
  *        or a non-transactional callback or hardware backend, private EC2
  *        decode returns WOLFCOSE_E_UNSUPPORTED before importing key
@@ -1157,6 +1173,9 @@ WOLFCOSE_API int wc_CoseKey_Decode(WOLFCOSE_KEY* key, const uint8_t* in,
  * \param extAad          External additional authenticated data (NULL if none).
  * \param extAadLen       External AAD length.
  * \param scratch         Working buffer for Sig_structure.
+ *                        Must not overlap kid, payload, the detached payload,
+ *                        extAad, out or outLen; an overlap returns
+ *                        WOLFCOSE_E_INVALID_ARG.
  * \param scratchSz       Scratch buffer size.
  * \param out             Output buffer.
  * \param outSz           Output buffer size.
@@ -1232,6 +1251,9 @@ WOLFCOSE_API int wc_CoseSign1_SignSize_ex(const WOLFCOSE_KEY* key,
  * \param extAad          External additional authenticated data (NULL if none).
  * \param extAadLen       External AAD length.
  * \param scratch         Working buffer for Sig_structure reconstruction.
+ *                        Must not overlap in, the detached payload, extAad,
+ *                        hdr, payload or payloadLen; an overlap returns
+ *                        WOLFCOSE_E_INVALID_ARG.
  * \param scratchSz       Scratch buffer size.
  * \param hdr             Output: parsed COSE headers. flags field indicates detached.
  * \param payload         Output: zero-copy pointer to payload (NULL if detached).
@@ -1259,8 +1281,10 @@ WOLFCOSE_API int wc_CoseSign1_Verify(const WOLFCOSE_KEY* key,
  * \p scratch must not overlap the input, output, detached payload, external
  * AAD, or key identifier buffers.
  * A detached target payload must be supplied through
- * \p detachedPayload. The counter signature is stored in unprotected header
- * parameter 11 as specified by RFC 9338.
+ * \p detachedPayload, which must be NULL when the target carries its own
+ * payload; supplying both returns WOLFCOSE_E_INVALID_ARG. The counter
+ * signature is stored in unprotected header parameter 11 as specified by
+ * RFC 9338.
  */
 WOLFCOSE_API int wc_Cose_AddCounterSignature(
     const WOLFCOSE_COUNTERSIGNATURE* counterSigner,
@@ -1279,6 +1303,8 @@ WOLFCOSE_API int wc_Cose_AddCounterSignature(
  * message. Only one abbreviated countersignature may be attached to a target.
  * \p scratch must not overlap the input, output, detached payload, or external
  * AAD buffers.
+ * \p detachedPayload must be NULL when the target carries its own payload;
+ * supplying both returns WOLFCOSE_E_INVALID_ARG.
  */
 WOLFCOSE_API int wc_Cose_AddCounterSignature0(
     const WOLFCOSE_COUNTERSIGNATURE0* counterSigner,
@@ -1301,6 +1327,8 @@ WOLFCOSE_API int wc_Cose_AddCounterSignature0(
  * algorithm in the unprotected bucket is accepted only when \p key has the
  * same non-UNSET alg value, providing the external authentication required by
  * RFC 9052. \p scratch must not overlap any input buffer or \p counterHdr.
+ * \p detachedPayload must be NULL when the target carries its own payload;
+ * supplying both returns WOLFCOSE_E_INVALID_ARG.
  */
 WOLFCOSE_API int wc_Cose_VerifyCounterSignature(
     const WOLFCOSE_KEY* key, size_t counterIndex,
@@ -1317,6 +1345,8 @@ WOLFCOSE_API int wc_Cose_VerifyCounterSignature(
  * COSE_Countersignature0 carries only the signature bytes. V2 header
  * parameter 12 and legacy header parameter 9 are accepted, with V2 preferred.
  * \p scratch must not overlap any input buffer.
+ * \p detachedPayload must be NULL when the target carries its own payload;
+ * supplying both returns WOLFCOSE_E_INVALID_ARG.
  */
 WOLFCOSE_API int wc_Cose_VerifyCounterSignature0(
     const WOLFCOSE_COUNTERSIGNATURE0* counterSigner,
@@ -1345,6 +1375,9 @@ WOLFCOSE_API int wc_Cose_VerifyCounterSignature0(
  * \param extAad          External additional authenticated data (NULL if none).
  * \param extAadLen       External AAD length.
  * \param scratch         Working buffer for Enc_structure.
+ *                        Must not overlap iv, payload, detachedPayload, extAad,
+ *                        out, outLen or detachedLen; an overlap returns
+ *                        WOLFCOSE_E_INVALID_ARG.
  * \param scratchSz       Scratch buffer size.
  * \param out             Output buffer.
  * \param outSz           Output buffer size.
@@ -1373,6 +1406,9 @@ WOLFCOSE_API int wc_CoseEncrypt0_Encrypt(const WOLFCOSE_KEY* key, int32_t alg,
  * \param extAad          External additional authenticated data (NULL if none).
  * \param extAadLen       External AAD length.
  * \param scratch         Working buffer for Enc_structure reconstruction.
+ *                        Must not overlap in, detachedCt, hdr, extAad,
+ *                        plaintext or plaintextLen; an overlap returns
+ *                        WOLFCOSE_E_INVALID_ARG.
  * \param scratchSz       Scratch buffer size.
  * \param hdr             Output: parsed COSE headers.
  * \param plaintext       Output buffer for decrypted payload.
@@ -1413,6 +1449,9 @@ WOLFCOSE_API int wc_CoseEncrypt0_Decrypt(const WOLFCOSE_KEY* key,
  * \param extAad          External additional authenticated data (NULL if none).
  * \param extAadLen       External additional authenticated data length.
  * \param scratch         Working buffer for Enc_structure.
+ *                        Must not overlap kid, payload, detachedPayload,
+ *                        extAad, out, outLen or detachedLen; an overlap returns
+ *                        WOLFCOSE_E_INVALID_ARG.
  * \param scratchSz       Working buffer size.
  * \param out             Output COSE_Encrypt0 buffer.
  * \param outSz           Output buffer size.
@@ -1448,6 +1487,9 @@ WOLFCOSE_API int wc_CoseHpkeEncrypt0_Encrypt(
  * \param extAad         External additional authenticated data (NULL if none).
  * \param extAadLen      External additional authenticated data length.
  * \param scratch        Working buffer for Enc_structure reconstruction.
+ *                       Must not overlap in, detachedCt, extAad, hdr, plaintext
+ *                       or plaintextLen; an overlap returns
+ *                       WOLFCOSE_E_INVALID_ARG.
  * \param scratchSz      Working buffer size.
  * \param hdr            Output: parsed COSE headers; only protected fields
  *                       are authenticated.
@@ -1492,6 +1534,9 @@ WOLFCOSE_API int wc_CoseHpkeEncrypt0_Decrypt(
  * \param extAad          External additional authenticated data (NULL if none).
  * \param extAadLen       External AAD length.
  * \param scratch         Working buffer for MAC_structure.
+ *                        Must not overlap kid, payload, the detached payload,
+ *                        extAad, out or outLen; an overlap returns
+ *                        WOLFCOSE_E_INVALID_ARG.
  * \param scratchSz       Scratch buffer size.
  * \param out             Output buffer.
  * \param outSz           Output buffer size.
@@ -1520,6 +1565,9 @@ WOLFCOSE_API int wc_CoseMac0_Create(const WOLFCOSE_KEY* key, int32_t alg,
  * \param extAad          External additional authenticated data (NULL if none).
  * \param extAadLen       External AAD length.
  * \param scratch         Working buffer for MAC_structure reconstruction.
+ *                        Must not overlap in, the detached payload, extAad,
+ *                        hdr, payload or payloadLen; an overlap returns
+ *                        WOLFCOSE_E_INVALID_ARG.
  * \param scratchSz       Scratch buffer size.
  * \param hdr             Output: parsed COSE headers. flags field indicates detached.
  * \param payload         Output: zero-copy pointer to payload (NULL if detached).
@@ -1563,6 +1611,9 @@ WOLFCOSE_API int wc_CoseMac0_Verify(const WOLFCOSE_KEY* key,
  * \param extAad          External additional authenticated data (NULL if none).
  * \param extAadLen       External AAD length.
  * \param scratch         Working buffer for Sig_structure.
+ *                        Must not overlap a signer kid, payload, the detached
+ *                        payload, extAad, out or outLen; an overlap returns
+ *                        WOLFCOSE_E_INVALID_ARG.
  * \param scratchSz       Scratch buffer size.
  * \param out             Output buffer.
  * \param outSz           Output buffer size.
@@ -1598,6 +1649,9 @@ WOLFCOSE_API int wc_CoseSign_Sign(const WOLFCOSE_SIGNATURE* signers,
  * \param extAad          External additional authenticated data (NULL if none).
  * \param extAadLen       External AAD length.
  * \param scratch         Working buffer for Sig_structure reconstruction.
+ *                        Must not overlap in, the detached payload, extAad,
+ *                        hdr, payload or payloadLen; an overlap returns
+ *                        WOLFCOSE_E_INVALID_ARG.
  * \param scratchSz       Scratch buffer size.
  * \param hdr             Output: parsed COSE headers (body level).
  * \param payload         Output: zero-copy pointer to payload (NULL if detached).
@@ -1629,7 +1683,10 @@ WOLFCOSE_API int wc_CoseSign_Verify(const WOLFCOSE_KEY* verifyKey,
  * Direct mode uses a pre-shared content encryption key (CEK). AES Key Wrap
  * and HPKE generate one CEK and protect it separately for each recipient.
  * ECDH-ES derives the CEK for one recipient and puts the ephemeral public key
- * in the unprotected header.
+ * in the unprotected header. An HPKE-0-KE recipient's kid is protected, so its
+ * encoded {1: alg, 4: kid} map must fit in WOLFCOSE_PROTECTED_HDR_MAX bytes
+ * (a 57-byte kid at the default of 64); a longer kid returns
+ * WOLFCOSE_E_INVALID_ARG. wolfCrypt's MAX_HPKE_LABEL_SZ can limit it further.
  *
  * \param recipients       Array of WOLFCOSE_RECIPIENT with keys.
  * \param recipientCount   Number of recipients (must be >= 1).
@@ -1646,6 +1703,9 @@ WOLFCOSE_API int wc_CoseSign_Verify(const WOLFCOSE_KEY* verifyKey,
  * \param extAad           External additional authenticated data (NULL if none).
  * \param extAadLen        External AAD length.
  * \param scratch          Working buffer for Enc_structure.
+ *                         Must not overlap iv, a recipient kid, payload, the
+ *                         detached payload, extAad, out or outLen; an overlap
+ *                         returns WOLFCOSE_E_INVALID_ARG.
  * \param scratchSz        Scratch buffer size.
  * \param out              Output buffer.
  * \param outSz            Output buffer size.
@@ -1673,7 +1733,7 @@ WOLFCOSE_API int wc_CoseEncrypt_Encrypt(const WOLFCOSE_RECIPIENT* recipients,
  * Decrypts using the key from the specified recipient entry. Every non-HPKE
  * on-wire recipient must declare its key-management algorithm, all top-level
  * sibling recipients must use an RFC-compatible key-distribution mode, and a
- * direct recipient's ciphertext item must be an empty bstr or null. Selecting
+ * direct recipient's ciphertext item must be an empty bstr. Selecting
  * a recipient that contains nested recipients is unsupported. An HPKE-0-KE
  * recipient may omit its algorithm when recipient->algId pins HPKE-0-KE. An
  * unprotected body algorithm is accepted when a direct key pins it or an
@@ -1688,6 +1748,9 @@ WOLFCOSE_API int wc_CoseEncrypt_Encrypt(const WOLFCOSE_RECIPIENT* recipients,
  * \param extAad           External additional authenticated data (NULL if none).
  * \param extAadLen        External AAD length.
  * \param scratch          Working buffer for Enc_structure reconstruction.
+ *                         Must not overlap in, detachedCt, hdr, extAad,
+ *                         plaintext or plaintextLen; an overlap returns
+ *                         WOLFCOSE_E_INVALID_ARG.
  * \param scratchSz        Scratch buffer size.
  * \param hdr              Output: parsed COSE headers.
  * \param plaintext        Output buffer for decrypted payload.
@@ -1729,6 +1792,9 @@ WOLFCOSE_API int wc_CoseEncrypt_Decrypt(const WOLFCOSE_RECIPIENT* recipient,
  * \param extAad           External additional authenticated data (NULL if none).
  * \param extAadLen        External AAD length.
  * \param scratch          Working buffer for MAC_structure.
+ *                         Must not overlap a recipient kid, payload, the
+ *                         detached payload, extAad, out or outLen; an overlap
+ *                         returns WOLFCOSE_E_INVALID_ARG.
  * \param scratchSz        Scratch buffer size.
  * \param out              Output buffer.
  * \param outSz            Output buffer size.
@@ -1752,7 +1818,7 @@ WOLFCOSE_API int wc_CoseMac_Create(const WOLFCOSE_RECIPIENT* recipients,
  * Verifies using the key from the specified recipient entry.
  * Every on-wire recipient must declare a direct key-distribution algorithm,
  * all top-level sibling recipients must use direct mode, and the recipient
- * ciphertext item must be an empty bstr or null. Selecting a recipient that
+ * ciphertext item must be an empty bstr. Selecting a recipient that
  * contains nested recipients is unsupported. An unprotected body algorithm is
  * accepted only when recipient->key->alg pins the same value.
  *
@@ -1765,6 +1831,9 @@ WOLFCOSE_API int wc_CoseMac_Create(const WOLFCOSE_RECIPIENT* recipients,
  * \param extAad           External additional authenticated data (NULL if none).
  * \param extAadLen        External AAD length.
  * \param scratch          Working buffer for MAC_structure reconstruction.
+ *                         Must not overlap in, the detached payload, extAad,
+ *                         hdr, payload or payloadLen; an overlap returns
+ *                         WOLFCOSE_E_INVALID_ARG.
  * \param scratchSz        Scratch buffer size.
  * \param hdr              Output: parsed COSE headers.
  * \param payload          Output: zero-copy pointer to payload (NULL if detached).

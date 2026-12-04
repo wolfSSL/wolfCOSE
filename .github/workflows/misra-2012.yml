@@ -51,7 +51,7 @@ jobs:
       uses: actions/cache@v4
       with:
         path: ~/wolfssl-install
-        key: wolfcose-ci-v1-wolfssl-ubuntu-24.04-v6-lms-hpke-${{ env.WOLFSSL_REF }}
+        key: wolfcose-ci-v1-wolfssl-ubuntu-24.04-v7-lms-hpke-keywrap-${{ env.WOLFSSL_REF }}
 
     - name: Build wolfSSL
       if: steps.cache-wolfssl.outputs.cache-hit != 'true'
@@ -68,6 +68,7 @@ jobs:
                     --enable-sha384 --enable-sha512 --enable-keygen \
                     --enable-rsapss --enable-chacha --enable-poly1305 \
                     --enable-mldsa --enable-lms --enable-hpke \
+                    --enable-aeskeywrap \
                     --prefix=$HOME/wolfssl-install
         make -j$(nproc)
         make install
@@ -108,6 +109,29 @@ jobs:
            -DWOLFCOSE_ENABLE_DEPRECATED_ALGS \
            -I include -I "$HOME/wolfssl-install/include" \
            -fsyntax-only src/wolfcose_eat_psa.c tests/misra_consumer.c
+
+        python3 scripts/test_check_loops.py
+        python3 scripts/check_loops.py -std=c99 \
+           -DWOLFCOSE_FLOAT \
+           -DWOLFCOSE_ENABLE_EXT_SIGN \
+           -DWOLFCOSE_EXPERIMENTAL \
+           -DWOLFCOSE_ENABLE_HPKE_0_ENCRYPT \
+           -DWOLFCOSE_ENABLE_HPKE_0_DECRYPT \
+           -DWOLFCOSE_ENABLE_HPKE_0_KE_ENCRYPT \
+           -DWOLFCOSE_ENABLE_HPKE_0_KE_DECRYPT \
+           -DWOLFCOSE_ENABLE_EAT_PSA \
+           -DWOLFCOSE_ENABLE_EAT_PSA_CURRENT \
+           -DWOLFCOSE_ENABLE_EAT_PSA_SIGN1 \
+           -DWOLFCOSE_ENABLE_EAT_PSA_MAC0 \
+           -DWOLFCOSE_ENABLE_EAT_PSA_ISSUE \
+           -DWOLFCOSE_ENABLE_EAT_PSA_SIGN1_ISSUE \
+           -DWOLFCOSE_ENABLE_EAT_PSA_MAC0_ISSUE \
+           -DWOLFCOSE_ENABLE_EAT_PSA_LEGACY \
+           -DWOLFCOSE_ENABLE_EAT_PSA_UEID_RESOLVER \
+           -DWOLFCOSE_ENABLE_EAT_PSA_COMPONENT_ITERATOR \
+           -DWOLFCOSE_ENABLE_DEPRECATED_ALGS \
+           -I include -I "$HOME/wolfssl-install/include" \
+           -- src/*.c
 
         set +e
         cppcheck --addon=misra \
@@ -173,6 +197,29 @@ jobs:
           echo "::error::cppcheck encountered tool errors; review raw report"
           exit 1
         fi
+
+        python3 scripts/test_check_byte_arrays.py
+        python3 scripts/check_byte_arrays.py -std=c99 \
+           -DWOLFCOSE_FLOAT \
+           -DWOLFCOSE_ENABLE_EXT_SIGN \
+           -DWOLFCOSE_EXPERIMENTAL \
+           -DWOLFCOSE_ENABLE_HPKE_0_ENCRYPT \
+           -DWOLFCOSE_ENABLE_HPKE_0_DECRYPT \
+           -DWOLFCOSE_ENABLE_HPKE_0_KE_ENCRYPT \
+           -DWOLFCOSE_ENABLE_HPKE_0_KE_DECRYPT \
+           -DWOLFCOSE_ENABLE_EAT_PSA \
+           -DWOLFCOSE_ENABLE_EAT_PSA_CURRENT \
+           -DWOLFCOSE_ENABLE_EAT_PSA_SIGN1 \
+           -DWOLFCOSE_ENABLE_EAT_PSA_MAC0 \
+           -DWOLFCOSE_ENABLE_EAT_PSA_ISSUE \
+           -DWOLFCOSE_ENABLE_EAT_PSA_SIGN1_ISSUE \
+           -DWOLFCOSE_ENABLE_EAT_PSA_MAC0_ISSUE \
+           -DWOLFCOSE_ENABLE_EAT_PSA_LEGACY \
+           -DWOLFCOSE_ENABLE_EAT_PSA_UEID_RESOLVER \
+           -DWOLFCOSE_ENABLE_EAT_PSA_COMPONENT_ITERATOR \
+           -DWOLFCOSE_ENABLE_DEPRECATED_ALGS \
+           -I include -I "$HOME/wolfssl-install/include" \
+           -- src/*.c
 
         set +e
         python3 scripts/classify_misra.py \

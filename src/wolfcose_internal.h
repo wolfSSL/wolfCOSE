@@ -24,7 +24,8 @@
 #include <wolfcose/wolfcose.h>
 #include <wolfssl/wolfcrypt/error-crypt.h>
 #include <wolfssl/wolfcrypt/hash.h>
-#if defined(WOLFCOSE_HAVE_AESGCM) || defined(WOLFCOSE_HAVE_AESCCM)
+#if defined(WOLFCOSE_HAVE_AESGCM) || defined(WOLFCOSE_HAVE_AESCCM) || \
+    defined(WOLFCOSE_KEY_WRAP)
     #include <wolfssl/wolfcrypt/aes.h>
 #endif
 #if defined(WOLFCOSE_HAVE_HMAC)
@@ -69,6 +70,18 @@ extern "C" {
  * public WOLFSSL_API symbol in v5.8.4). Definition lives in
  * wolfcose_util.c; scripts/check_force_zero.sh checks it survives -O3. */
 WOLFCOSE_LOCAL void wolfCose_ForceZero(void* mem, size_t len);
+/* RangesOverlap, ScratchOverlaps -- defined in wolfcose_util.c */
+WOLFCOSE_LOCAL int wolfCose_RangesOverlap(const unsigned char* a, size_t aLen,
+                                          const unsigned char* b, size_t bLen);
+/* Returns 1 when scratch shares a byte with any non-empty range. */
+WOLFCOSE_LOCAL int wolfCose_ScratchOverlaps(const uint8_t* scratch,
+    size_t scratchSz, const uint8_t* a, size_t aLen, const uint8_t* b,
+    size_t bLen, const uint8_t* c, size_t cLen, const uint8_t* d, size_t dLen);
+#ifdef WOLFCOSE_TEST_ZEROIZE_HOOK
+/* Test build records every scrub (pointer, length) so unit tests can assert a
+ * given call site ran. Defined by the test translation unit. */
+void wolfCose_TestZeroizeRecord(const void* mem, size_t len);
+#endif
 
 /* ----- Big-endian load/store helpers (bit-shift only, no platform dependencies) ----- */
 
@@ -542,6 +555,9 @@ WOLFCOSE_LOCAL int wolfCose_ExtSign(const WOLFCOSE_KEY* key, int32_t alg,
 #endif
 
 
+/* KeyIsSymmetric -- defined in wolfcose_alg.c */
+WOLFCOSE_LOCAL int wolfCose_KeyIsSymmetric(const WOLFCOSE_KEY* key);
+
 #ifdef HAVE_ECC
 /* EccKeyCheckCurve -- defined in wolfcose_alg.c */
 WOLFCOSE_LOCAL int wolfCose_EccKeyCheckCurve(int32_t crv, ecc_key* eccKey);
@@ -744,12 +760,14 @@ WOLFCOSE_LOCAL int wolfCose_KeyWrapKeySize(int32_t alg, size_t* keySz);
 /* KeyWrap -- defined in wolfcose_recipient.c */
 WOLFCOSE_LOCAL int wolfCose_KeyWrap(int32_t alg, const WOLFCOSE_KEY* kek,
                              const uint8_t* cek, size_t cekLen,
-                             uint8_t* out, size_t outSz, size_t* outLen);
+                             uint8_t* out, size_t outSz, size_t* outLen,
+                             Aes* aes);
 
 /* KeyUnwrap -- defined in wolfcose_recipient.c */
 WOLFCOSE_LOCAL int wolfCose_KeyUnwrap(int32_t alg, const WOLFCOSE_KEY* kek,
                                const uint8_t* wrappedCek, size_t wrappedLen,
-                               uint8_t* cekOut, size_t cekOutSz, size_t* cekLen);
+                               uint8_t* cekOut, size_t cekOutSz, size_t* cekLen,
+                               Aes* aes);
 
 /* IsKeyWrapAlg -- defined in wolfcose_recipient.c */
 WOLFCOSE_LOCAL int wolfCose_IsKeyWrapAlg(int32_t alg);
@@ -844,6 +862,11 @@ WOLFCOSE_LOCAL int wolfCose_BuildEncStructure(
     const uint8_t* extAad, size_t extAadLen,
     uint8_t* scratch, size_t scratchSz,
     size_t* structLen);
+#endif
+
+#if defined(WOLFCOSE_HAVE_MLDSA) && defined(WOLFCOSE_KEY_DECODE) && \
+    defined(WC_MLDSA_CACHE_PRIV_VECTORS)
+WOLFCOSE_LOCAL void wolfCose_MlDsaWipePrivVectors(wc_MlDsaKey* key);
 #endif
 
 #if defined(WOLFCOSE_HAVE_MLDSA) && defined(WOLFCOSE_KEY_DECODE) && \

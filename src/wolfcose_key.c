@@ -102,7 +102,8 @@ int wc_CoseKey_SetEcc(WOLFCOSE_KEY* key, int32_t crv, ecc_key* eccKey)
 #endif
         /* Check if private key is present */
         key->hasPrivate = ((wc_ecc_size(eccKey) > 0) &&
-                           (eccKey->type == ECC_PRIVATEKEY)) ? 1u : 0u;
+                           ((eccKey->type == ECC_PRIVATEKEY) ||
+                            (eccKey->type == ECC_PRIVATEKEY_ONLY))) ? 1u : 0u;
         ret = WOLFCOSE_SUCCESS;
     }
     return ret;
@@ -573,20 +574,59 @@ static int wolfCose_EncodeRsaMp(WOLFCOSE_CBOR_CTX* ctx, int64_t label,
 #endif /* WOLFCOSE_HAVE_RSA_PRIVATE_KEY */
 
 #ifdef HAVE_ECC
+/* A key holding only d encodes as {kty, crv, d}. The choice reads only
+ * software state, so sizing never exports key material. */
+static int wolfCose_Ec2PrivateOnly(const WOLFCOSE_KEY* key, int emitPriv,
+    int* privOnly)
+{
+    int ret = WOLFCOSE_SUCCESS;
+    int devicePoint = 0;
+
+    *privOnly = 0;
+    if (key->key.ecc->type == ECC_PRIVATEKEY_ONLY) {
+        *privOnly = 1;
+    }
+#if defined(WOLF_CRYPTO_CB) && defined(WOLF_CRYPTO_CB_EXPORT_KEY)
+    /* A bound device may hold the point; the encoder asks for it once. */
+    if ((*privOnly != 0) && (key->key.ecc->devId != INVALID_DEVID)) {
+        devicePoint = 1;
+    }
+#if defined(WOLF_CRYPTO_CB_FIND)
+    if ((*privOnly != 0) && (emitPriv == 0)) {
+        devicePoint = 1;
+    }
+#endif
+#endif
+    if (devicePoint != 0) {
+        *privOnly = 0;
+    }
+    else if ((*privOnly != 0) && (emitPriv == 0)) {
+        ret = WOLFCOSE_E_COSE_KEY_TYPE;
+    }
+    else {
+        /* No action required. */
+    }
+    return ret;
+}
+
 /* Emit an EC2 COSE_Key map from raw affine coordinates:
  *   {1: kty [, 2: kid] [, 3: alg], -1: crv, -2: x, -3: y [, -4: d]}
  * Shared by wc_CoseKey_Encode_ex(), which exports the coordinates out of an
  * ecc_key first, and wc_CoseKey_EncodeEccRaw(), where the caller supplies
- * them. d == NULL selects the public-only form. */
+ * them. d == NULL omits d, and x == NULL omits x and y. */
 static int wolfCose_EncodeEc2Map(WOLFCOSE_CBOR_CTX* ctx,
     const WOLFCOSE_KEY* key,
     const uint8_t* x, size_t xLen, const uint8_t* y, size_t yLen,
     const uint8_t* d, size_t dLen)
 {
     int ret;
-    /* Map: kty [, kid] [, alg], crv, x, y [, d]. Optional kid and alg are
+    /* Map: kty [, kid] [, alg], crv [, x, y] [, d]. Optional kid and alg are
      * emitted when set so the decode/encode roundtrip preserves them. */
-    size_t mapEntries = (d != NULL) ? (size_t)5 : (size_t)4;
+    size_t mapEntries = (x != NULL) ? (size_t)4 : (size_t)2;
+
+    if (d != NULL) {
+        mapEntries += 1u;
+    }
 
     mapEntries += wolfCose_KeyOptionalEntries(key);
     ret = wc_CBOR_EncodeMapStart(ctx, mapEntries);
@@ -608,19 +648,18 @@ static int wolfCose_EncodeEc2Map(WOLFCOSE_CBOR_CTX* ctx,
     if (ret == WOLFCOSE_SUCCESS) {
         ret = wc_CBOR_EncodeUint(ctx, (uint64_t)key->crv);
     }
-    /* -2: x */
-    if (ret == WOLFCOSE_SUCCESS) {
+    /* -2: x, -3: y (absent for a private-only key) */
+    if ((ret == WOLFCOSE_SUCCESS) && (x != NULL)) {
         ret = wc_CBOR_EncodeInt(ctx, (int64_t)WOLFCOSE_KEY_LABEL_X);
-    }
-    if (ret == WOLFCOSE_SUCCESS) {
-        ret = wc_CBOR_EncodeBstr(ctx, x, xLen);
-    }
-    /* -3: y */
-    if (ret == WOLFCOSE_SUCCESS) {
-        ret = wc_CBOR_EncodeInt(ctx, (int64_t)WOLFCOSE_KEY_LABEL_Y);
-    }
-    if (ret == WOLFCOSE_SUCCESS) {
-        ret = wc_CBOR_EncodeBstr(ctx, y, yLen);
+        if (ret == WOLFCOSE_SUCCESS) {
+            ret = wc_CBOR_EncodeBstr(ctx, x, xLen);
+        }
+        if (ret == WOLFCOSE_SUCCESS) {
+            ret = wc_CBOR_EncodeInt(ctx, (int64_t)WOLFCOSE_KEY_LABEL_Y);
+        }
+        if (ret == WOLFCOSE_SUCCESS) {
+            ret = wc_CBOR_EncodeBstr(ctx, y, yLen);
+        }
     }
     /* -4: d (private key, optional) */
     if ((ret == WOLFCOSE_SUCCESS) && (d != NULL)) {
@@ -665,16 +704,27 @@ int wc_CoseKey_Encode_ex(const WOLFCOSE_KEY* key, uint8_t* out, size_t outSz,
             word32 dLen = (word32)sizeof(dBuf);
             size_t coordSz;
             int emitPriv = 0;
+            int privOnly = 0;
             ecc_key* eccKey = key->key.ecc;
 
             if (eccKey == NULL) {
                 ret = WOLFCOSE_E_INVALID_ARG;
             }
+            else if (key->attachedType != WOLFCOSE_ATT_ECC) {
+                ret = WOLFCOSE_E_COSE_KEY_TYPE;
+            }
+            else {
+                /* No action required. */
+            }
             if (ret == WOLFCOSE_SUCCESS) {
                 ret = wolfCose_CrvKeySize(key->crv, &coordSz);
             }
-
             if (ret == WOLFCOSE_SUCCESS) {
+                emitPriv = wolfCose_KeyEmitsPrivate(key, flags);
+                ret = wolfCose_Ec2PrivateOnly(key, emitPriv, &privOnly);
+            }
+
+            if ((ret == WOLFCOSE_SUCCESS) && (privOnly == 0)) {
                 INJECT_FAILURE(WOLF_FAIL_ECC_EXPORT_X963, -1,
                     ret = wc_ecc_export_public_raw(eccKey, xBuf, &xLen,
                                                    yBuf, &yLen));
@@ -688,9 +738,6 @@ int wc_CoseKey_Encode_ex(const WOLFCOSE_KEY* key, uint8_t* out, size_t outSz,
                 else {
                     /* No action required. */
                 }
-            }
-            if (ret == WOLFCOSE_SUCCESS) {
-                emitPriv = wolfCose_KeyEmitsPrivate(key, flags);
             }
             if ((ret == WOLFCOSE_SUCCESS) && (emitPriv != 0)) {
                 INJECT_FAILURE(WOLF_FAIL_ECC_EXPORT_PRIVATE, -1,
@@ -707,8 +754,9 @@ int wc_CoseKey_Encode_ex(const WOLFCOSE_KEY* key, uint8_t* out, size_t outSz,
                 }
             }
             if (ret == WOLFCOSE_SUCCESS) {
-                ret = wolfCose_EncodeEc2Map(&ctx, key, xBuf, (size_t)xLen,
-                                            yBuf, (size_t)yLen,
+                ret = wolfCose_EncodeEc2Map(&ctx, key,
+                                            (privOnly == 0) ? xBuf : NULL,
+                                            (size_t)xLen, yBuf, (size_t)yLen,
                                             (emitPriv != 0) ? dBuf : NULL,
                                             (size_t)dLen);
             }
@@ -740,6 +788,12 @@ int wc_CoseKey_Encode_ex(const WOLFCOSE_KEY* key, uint8_t* out, size_t outSz,
 
             if (rsaKey == NULL) {
                 ret = WOLFCOSE_E_INVALID_ARG;
+            }
+            else if (key->attachedType != WOLFCOSE_ATT_RSA) {
+                ret = WOLFCOSE_E_COSE_KEY_TYPE;
+            }
+            else {
+                /* No action required. */
             }
             /* Private round-trip needs the CRT export; else public-only. */
 #ifdef WOLFCOSE_HAVE_RSA_PRIVATE_KEY
@@ -835,12 +889,13 @@ int wc_CoseKey_Encode_ex(const WOLFCOSE_KEY* key, uint8_t* out, size_t outSz,
                             size_t dOff;
                             size_t scrOff;
                             size_t needed;
+                            halfSz = ((word32)rsaEncSz + 1u) / 2u;
                             ctx.idx += 3u;
                             dOff = ctx.idx;
                             /* After d: scratch for e2+n2+p+q */
                             scrOff = dOff + (size_t)rsaEncSz;
                             needed = scrOff + 8u + (size_t)rsaEncSz +
-                                     (size_t)rsaEncSz; /* e2+n2+p+q */
+                                     (2u * (size_t)halfSz);
                             if (needed > ctx.bufSz) {
                                 ret = WOLFCOSE_E_BUFFER_TOO_SMALL;
                             }
@@ -848,8 +903,8 @@ int wc_CoseKey_Encode_ex(const WOLFCOSE_KEY* key, uint8_t* out, size_t outSz,
                                 dSz = (word32)rsaEncSz;
                                 eSz2 = 8;
                                 nSz2 = (word32)rsaEncSz;
-                                pSz = (word32)((word32)rsaEncSz / 2u);
-                                qSz = (word32)((word32)rsaEncSz / 2u);
+                                pSz = halfSz;
+                                qSz = halfSz;
                                 INJECT_FAILURE(WOLF_FAIL_RSA_EXPORT_KEY, -1,
                                     ret = wc_RsaExportKey(
                                         rsaKey,
@@ -890,15 +945,6 @@ int wc_CoseKey_Encode_ex(const WOLFCOSE_KEY* key, uint8_t* out, size_t outSz,
                 }
             }
             /* -4 p, -5 q, -8 qInv: CRT factors so a decoded key can sign. */
-            if ((ret == WOLFCOSE_SUCCESS) && (rsaPriv != 0)) {
-                int modSz = wc_RsaEncryptSize(rsaKey);
-                if (modSz <= 0) {
-                    ret = WOLFCOSE_E_CRYPTO;
-                }
-                else {
-                    halfSz = ((word32)modSz + 1u) / 2u;
-                }
-            }
             if ((ret == WOLFCOSE_SUCCESS) && (rsaPriv != 0)) {
                 ret = wolfCose_EncodeRsaMp(&ctx, WOLFCOSE_KEY_LABEL_RSA_P,
                     &rsaKey->p, halfSz);
@@ -950,6 +996,9 @@ int wc_CoseKey_Encode_ex(const WOLFCOSE_KEY* key, uint8_t* out, size_t outSz,
 
             if (key->key.mldsa == NULL) {
                 ret = WOLFCOSE_E_INVALID_ARG;
+            }
+            else if (key->attachedType != WOLFCOSE_ATT_MLDSA) {
+                ret = WOLFCOSE_E_COSE_KEY_TYPE;
             }
             else if (key->alg == WOLFCOSE_ALG_UNSET) {
                 /* RFC 9964: alg is REQUIRED for AKP keys (it carries the
@@ -1121,6 +1170,9 @@ int wc_CoseKey_Encode_ex(const WOLFCOSE_KEY* key, uint8_t* out, size_t outSz,
                 if (key->key.ed25519 == NULL) {
                     ret = WOLFCOSE_E_INVALID_ARG;
                 }
+                else if (key->attachedType != WOLFCOSE_ATT_ED25519) {
+                    ret = WOLFCOSE_E_COSE_KEY_TYPE;
+                }
                 else {
                     INJECT_FAILURE(WOLF_FAIL_ED25519_EXPORT_PUB, -1,
                         ret = wc_ed25519_export_public(key->key.ed25519,
@@ -1136,6 +1188,9 @@ int wc_CoseKey_Encode_ex(const WOLFCOSE_KEY* key, uint8_t* out, size_t outSz,
             if (key->crv == WOLFCOSE_CRV_ED448) {
                 if (key->key.ed448 == NULL) {
                     ret = WOLFCOSE_E_INVALID_ARG;
+                }
+                else if (key->attachedType != WOLFCOSE_ATT_ED448) {
+                    ret = WOLFCOSE_E_COSE_KEY_TYPE;
                 }
                 else {
                     INJECT_FAILURE(WOLF_FAIL_ED448_EXPORT_PUB, -1,
@@ -1239,7 +1294,8 @@ int wc_CoseKey_Encode_ex(const WOLFCOSE_KEY* key, uint8_t* out, size_t outSz,
                 ret = WOLFCOSE_E_COSE_KEY_TYPE;
             }
             if ((ret == WOLFCOSE_SUCCESS) &&
-                ((key->key.symm.key == NULL) ||
+                ((wolfCose_KeyIsSymmetric(key) == 0) ||
+                 (key->key.symm.key == NULL) ||
                  (key->key.symm.keyLen == 0u))) {
                 ret = WOLFCOSE_E_COSE_KEY_TYPE;
             }
@@ -1480,9 +1536,16 @@ int wc_CoseKey_EncodeSize_ex(const WOLFCOSE_KEY* key, size_t* outLen,
             ecc_key* eccKey = key->key.ecc;
             size_t coordSz = 0u;
             int emitPriv;
+            int privOnly = 0;
 
             if (eccKey == NULL) {
                 ret = WOLFCOSE_E_INVALID_ARG;
+            }
+            else if (key->attachedType != WOLFCOSE_ATT_ECC) {
+                ret = WOLFCOSE_E_COSE_KEY_TYPE;
+            }
+            else {
+                /* No action required. */
             }
             if (ret == WOLFCOSE_SUCCESS) {
                 ret = wolfCose_CrvKeySize(key->crv, &coordSz);
@@ -1494,8 +1557,12 @@ int wc_CoseKey_EncodeSize_ex(const WOLFCOSE_KEY* key, size_t* outLen,
             emitPriv = (ret == WOLFCOSE_SUCCESS) ?
                 wolfCose_KeyEmitsPrivate(key, flags) : 0;
             if (ret == WOLFCOSE_SUCCESS) {
+                ret = wolfCose_Ec2PrivateOnly(key, emitPriv, &privOnly);
+            }
+            if (ret == WOLFCOSE_SUCCESS) {
                 ret = wolfCose_KeyCommonSize(key,
-                    (emitPriv != 0) ? (size_t)5 : (size_t)4, &total);
+                    ((privOnly != 0) ? (size_t)2 : (size_t)4) +
+                    ((emitPriv != 0) ? (size_t)1 : (size_t)0), &total);
             }
             /* -1: crv */
             if (ret == WOLFCOSE_SUCCESS) {
@@ -1505,11 +1572,11 @@ int wc_CoseKey_EncodeSize_ex(const WOLFCOSE_KEY* key, size_t* outLen,
                 ret = wolfCose_SizeAdd(&total,
                     wolfCose_CborHeadSize((uint64_t)key->crv));
             }
-            /* -2: x, -3: y [, -4: d] */
-            if (ret == WOLFCOSE_SUCCESS) {
+            /* [-2: x, -3: y] [, -4: d] */
+            if ((ret == WOLFCOSE_SUCCESS) && (privOnly == 0)) {
                 ret = wolfCose_KeyBstrEntrySize(coordSz, &total);
             }
-            if (ret == WOLFCOSE_SUCCESS) {
+            if ((ret == WOLFCOSE_SUCCESS) && (privOnly == 0)) {
                 ret = wolfCose_KeyBstrEntrySize(coordSz, &total);
             }
             if ((ret == WOLFCOSE_SUCCESS) && (emitPriv != 0)) {
@@ -1529,6 +1596,12 @@ int wc_CoseKey_EncodeSize_ex(const WOLFCOSE_KEY* key, size_t* outLen,
 
             if (rsaKey == NULL) {
                 ret = WOLFCOSE_E_INVALID_ARG;
+            }
+            else if (key->attachedType != WOLFCOSE_ATT_RSA) {
+                ret = WOLFCOSE_E_COSE_KEY_TYPE;
+            }
+            else {
+                /* No action required. */
             }
             if (ret == WOLFCOSE_SUCCESS) {
                 /* Same value wc_RsaFlattenPublicKey() reports for n. */
@@ -1605,6 +1678,12 @@ int wc_CoseKey_EncodeSize_ex(const WOLFCOSE_KEY* key, size_t* outLen,
 
             if (mldsaKey == NULL) {
                 ret = WOLFCOSE_E_INVALID_ARG;
+            }
+            else if (key->attachedType != WOLFCOSE_ATT_MLDSA) {
+                ret = WOLFCOSE_E_COSE_KEY_TYPE;
+            }
+            else {
+                /* No action required. */
             }
             /* Read the FIPS 204 public key length from the key itself, not
              * from alg: alg is caller-supplied and wc_CoseKey_SetMlDsa() does
@@ -1714,6 +1793,12 @@ int wc_CoseKey_EncodeSize_ex(const WOLFCOSE_KEY* key, size_t* outLen,
                 if (key->key.ed25519 == NULL) {
                     ret = WOLFCOSE_E_INVALID_ARG;
                 }
+                else if (key->attachedType != WOLFCOSE_ATT_ED25519) {
+                    ret = WOLFCOSE_E_COSE_KEY_TYPE;
+                }
+                else {
+                    /* No action required. */
+                }
                 okpSz = (size_t)ED25519_PUB_KEY_SIZE;
             }
             else
@@ -1722,6 +1807,12 @@ int wc_CoseKey_EncodeSize_ex(const WOLFCOSE_KEY* key, size_t* outLen,
             if (key->crv == WOLFCOSE_CRV_ED448) {
                 if (key->key.ed448 == NULL) {
                     ret = WOLFCOSE_E_INVALID_ARG;
+                }
+                else if (key->attachedType != WOLFCOSE_ATT_ED448) {
+                    ret = WOLFCOSE_E_COSE_KEY_TYPE;
+                }
+                else {
+                    /* No action required. */
                 }
                 okpSz = (size_t)ED448_PUB_KEY_SIZE;
             }
@@ -1760,7 +1851,8 @@ int wc_CoseKey_EncodeSize_ex(const WOLFCOSE_KEY* key, size_t* outLen,
                 ret = WOLFCOSE_E_COSE_KEY_TYPE;
             }
             if ((ret == WOLFCOSE_SUCCESS) &&
-                ((key->key.symm.key == NULL) ||
+                ((wolfCose_KeyIsSymmetric(key) == 0) ||
+                 (key->key.symm.key == NULL) ||
                  (key->key.symm.keyLen == 0u))) {
                 ret = WOLFCOSE_E_COSE_KEY_TYPE;
             }
@@ -1862,6 +1954,7 @@ int wc_CoseKey_PeekInfo(const uint8_t* in, size_t inSz,
     }
     else {
         size_t i;
+        size_t mapCountBound;
 
         ctx.buf = NULL;
         ctx.cbuf = in;
@@ -1883,7 +1976,8 @@ int wc_CoseKey_PeekInfo(const uint8_t* in, size_t inSz,
             mapCount = 0; /* Coverity: clear tainted loop bound */
         }
 
-        for (i = 0; (ret == WOLFCOSE_SUCCESS) && (i < mapCount); i++) {
+        mapCountBound = mapCount;
+        for (i = 0; (ret == WOLFCOSE_SUCCESS) && (i < mapCountBound); i++) {
             int keySkipped = 0;
 
             /* RFC 9052: COSE_Key labels follow label = int / tstr; the
@@ -2043,6 +2137,8 @@ int wc_CoseKey_Decode(WOLFCOSE_KEY* key, const uint8_t* in, size_t inSz)
     }
 #endif
     else {
+        size_t mapCountBound;
+
         ctx.cbuf = in;
         ctx.bufSz = inSz;
         ctx.idx = 0;
@@ -2072,7 +2168,8 @@ int wc_CoseKey_Decode(WOLFCOSE_KEY* key, const uint8_t* in, size_t inSz)
             mapCount = 0; /* Coverity: clear tainted loop bound */
         }
 
-        for (i = 0; (ret == WOLFCOSE_SUCCESS) && (i < mapCount); i++) {
+        mapCountBound = mapCount;
+        for (i = 0; (ret == WOLFCOSE_SUCCESS) && (i < mapCountBound); i++) {
             int keySkipped = 0;
 
             /* RFC 9052: COSE_Key labels follow label = int / tstr. */
@@ -2601,6 +2698,9 @@ int wc_CoseKey_Decode(WOLFCOSE_KEY* key, const uint8_t* in, size_t inSz)
                     ret = WOLFCOSE_E_COSE_BAD_HDR;
                 }
                 else {
+#if defined(WC_MLDSA_CACHE_PRIV_VECTORS)
+                    wolfCose_MlDsaWipePrivVectors(key->key.mldsa);
+#endif
                     ret = wc_MlDsaKey_SetParams(key->key.mldsa, dlLevel);
                     if (ret != 0) {
                         ret = WOLFCOSE_E_CRYPTO;

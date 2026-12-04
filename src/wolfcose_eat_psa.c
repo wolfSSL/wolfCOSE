@@ -88,7 +88,14 @@
 
 #if defined(WOLFCOSE_EAT_PSA_CURRENT) && \
     (defined(WOLFCOSE_EAT_PSA_TFM_FULL) || defined(WOLFCOSE_EAT_PSA_ISSUE))
-static const uint8_t kEatPsaTfmProfile[] = WOLFCOSE_EAT_PSA_PROFILE_TFM;
+/* The bytes of WOLFCOSE_EAT_PSA_PROFILE_TFM, without a terminator. */
+static const uint8_t kEatPsaTfmProfile[] = {
+    0x74u, 0x61u, 0x67u, 0x3Au, 0x70u, 0x73u, 0x61u, 0x63u,
+    0x65u, 0x72u, 0x74u, 0x69u, 0x66u, 0x69u, 0x65u, 0x64u,
+    0x2Eu, 0x6Fu, 0x72u, 0x67u, 0x2Cu, 0x32u, 0x30u, 0x32u,
+    0x33u, 0x3Au, 0x70u, 0x73u, 0x61u, 0x23u, 0x74u, 0x66u,
+    0x6Du
+};
 #endif
 /* RFC 9783 Section 5.1 allows CBOR variation serialization. Keep that
  * tolerance scoped to authenticated PSA/EAT parsing; the public CBOR API
@@ -132,31 +139,10 @@ static int wolfCose_EatPsaConstantCompare(const uint8_t* a, const uint8_t* b,
 #endif
 
 #if defined(WOLFCOSE_EAT_PSA_ISSUE)
-static int wolfCose_EatPsaBuffersOverlap(const uint8_t* a, size_t aSz,
-    const uint8_t* b, size_t bSz)
+static int wolfCose_EatPsaBuffersOverlap(const unsigned char* a, size_t aSz,
+    const unsigned char* b, size_t bSz)
 {
-    int overlap = 0;
-
-    if ((a != NULL) && (b != NULL) && (aSz != 0u) && (bSz != 0u)) {
-        /* uintptr_t is used intentionally: relational comparison of pointers
-         * to unrelated caller-owned objects is not defined by ISO C. */
-        uintptr_t aStart = (uintptr_t)a;
-        uintptr_t bStart = (uintptr_t)b;
-
-        if ((aStart <= bStart) &&
-            ((bStart - aStart) < (uintptr_t)aSz)) {
-            overlap = 1;
-        }
-        else if ((aStart > bStart) &&
-                 ((aStart - bStart) < (uintptr_t)bSz)) {
-            overlap = 1;
-        }
-        else {
-            /* The nonempty buffer ranges are disjoint. */
-        }
-    }
-
-    return overlap;
+    return wolfCose_RangesOverlap(a, aSz, b, bSz);
 }
 
 static int wolfCose_EatPsaSpanOverlapsBuffer(
@@ -164,8 +150,9 @@ static int wolfCose_EatPsaSpanOverlapsBuffer(
     size_t bufferSz)
 {
     return ((span != NULL) &&
-            (wolfCose_EatPsaBuffersOverlap(span->data, span->len,
-                buffer, bufferSz) != 0)) ? 1 : 0;
+            (wolfCose_EatPsaBuffersOverlap(
+                 (const unsigned char*)span->data, span->len,
+                 (const unsigned char*)buffer, bufferSz) != 0)) ? 1 : 0;
 }
 
 static int wolfCose_EatPsaComponentOverlapsBuffer(
@@ -176,8 +163,8 @@ static int wolfCose_EatPsaComponentOverlapsBuffer(
 
     if ((component != NULL) && (
             (wolfCose_EatPsaBuffersOverlap(
-                 (const uint8_t*)component, sizeof(*component),
-                 buffer, bufferSz) != 0) ||
+                 (const unsigned char*)component, sizeof(*component),
+                 (const unsigned char*)buffer, bufferSz) != 0) ||
             (wolfCose_EatPsaSpanOverlapsBuffer(&component->measurementType,
                  buffer, bufferSz) != 0) ||
             (wolfCose_EatPsaSpanOverlapsBuffer(&component->measurementValue,
@@ -205,11 +192,12 @@ static int wolfCose_EatPsaClaimsOverlapBuffer(
 
     if (claims != NULL) {
         size_t i;
+        size_t componentCount = claims->componentCount;
 
         if (
             (wolfCose_EatPsaBuffersOverlap(
-                 (const uint8_t*)claims, sizeof(*claims),
-                 buffer, bufferSz) != 0) ||
+                 (const unsigned char*)claims, sizeof(*claims),
+                 (const unsigned char*)buffer, bufferSz) != 0) ||
             (wolfCose_EatPsaSpanOverlapsBuffer(&claims->nonce,
                  buffer, bufferSz) != 0) ||
             (wolfCose_EatPsaSpanOverlapsBuffer(&claims->ueid,
@@ -225,7 +213,7 @@ static int wolfCose_EatPsaClaimsOverlapBuffer(
                  bufferSz) != 0)) {
             overlap = 1;
         }
-        for (i = 0u; (overlap == 0) && (i < claims->componentCount); i++) {
+        for (i = 0u; (overlap == 0) && (i < componentCount); i++) {
             overlap = wolfCose_EatPsaComponentOverlapsBuffer(
                 &claims->components[i], buffer, bufferSz);
         }
@@ -241,12 +229,15 @@ static int wolfCose_EatPsaIssueBuffersOverlap(
     const uint8_t* scratch, size_t scratchSz,
     const uint8_t* out, size_t outSz)
 {
-    return ((wolfCose_EatPsaBuffersOverlap(claimsBuf, claimsBufSz,
-                 scratch, scratchSz) != 0) ||
-            (wolfCose_EatPsaBuffersOverlap(claimsBuf, claimsBufSz,
-                 out, outSz) != 0) ||
-            (wolfCose_EatPsaBuffersOverlap(scratch, scratchSz,
-                 out, outSz) != 0)) ? 1 : 0;
+    return ((wolfCose_EatPsaBuffersOverlap(
+                 (const unsigned char*)claimsBuf, claimsBufSz,
+                 (const unsigned char*)scratch, scratchSz) != 0) ||
+            (wolfCose_EatPsaBuffersOverlap(
+                 (const unsigned char*)claimsBuf, claimsBufSz,
+                 (const unsigned char*)out, outSz) != 0) ||
+            (wolfCose_EatPsaBuffersOverlap(
+                 (const unsigned char*)scratch, scratchSz,
+                 (const unsigned char*)out, outSz) != 0)) ? 1 : 0;
 }
 #endif
 #endif /* WOLFCOSE_EAT_PSA_ISSUE */
@@ -299,8 +290,9 @@ static int wolfCose_EatPsaCertRefValid(const WOLFCOSE_EAT_PSA_SPAN* span,
     }
     else {
         size_t i;
+        size_t spanLen = span->len;
 
-        for (i = 0u; i < span->len; i++) {
+        for (i = 0u; i < spanLen; i++) {
             if ((hasVersion != 0) && (i == 13u)) {
                 if (span->data[i] != (uint8_t)'-') {
                     ret = 0;
@@ -402,6 +394,7 @@ static int wolfCose_EatPsaValidateClaims(
 {
     int ret = WOLFCOSE_SUCCESS;
     size_t i;
+    size_t componentCount = 0u;
 
     if ((claims == NULL) || (claims->nonce.data == NULL) ||
         ((claims->nonce.len != 32u) && (claims->nonce.len != 48u) &&
@@ -427,8 +420,10 @@ static int wolfCose_EatPsaValidateClaims(
              &claims->verificationServiceIndicator) == 0))) {
         ret = WOLFCOSE_E_EAT_PSA_CLAIM;
     }
-    for (i = 0u; (ret == WOLFCOSE_SUCCESS) && (i < claims->componentCount);
-         i++) {
+    if (ret == WOLFCOSE_SUCCESS) {
+        componentCount = claims->componentCount;
+    }
+    for (i = 0u; (ret == WOLFCOSE_SUCCESS) && (i < componentCount); i++) {
         ret = wolfCose_EatPsaValidateComponent(&claims->components[i]);
     }
 
@@ -502,6 +497,7 @@ int wc_CoseEatPsaToken_EncodeClaims(const WOLFCOSE_EAT_PSA_CLAIMS* claims,
     WOLFCOSE_CBOR_CTX ctx;
     size_t count = 7u;
     size_t i;
+    size_t componentCount = 0u;
 
     if (outLen != NULL) {
         *outLen = 0u;
@@ -538,7 +534,7 @@ int wc_CoseEatPsaToken_EncodeClaims(const WOLFCOSE_EAT_PSA_CLAIMS* claims,
     }
     if (ret == WOLFCOSE_SUCCESS) {
         ret = wc_CBOR_EncodeTstr(&ctx, kEatPsaTfmProfile,
-                                 sizeof(kEatPsaTfmProfile) - 1u);
+                                 sizeof(kEatPsaTfmProfile));
     }
     if (ret == WOLFCOSE_SUCCESS) {
         ret = wolfCose_EatPsaEncodeSpan(&ctx, WOLFCOSE_EAT_PSA_LABEL_BOOT_SEED,
@@ -571,8 +567,10 @@ int wc_CoseEatPsaToken_EncodeClaims(const WOLFCOSE_EAT_PSA_CLAIMS* claims,
     if (ret == WOLFCOSE_SUCCESS) {
         ret = wc_CBOR_EncodeArrayStart(&ctx, claims->componentCount);
     }
-    for (i = 0u; (ret == WOLFCOSE_SUCCESS) && (i < claims->componentCount);
-         i++) {
+    if (ret == WOLFCOSE_SUCCESS) {
+        componentCount = claims->componentCount;
+    }
+    for (i = 0u; (ret == WOLFCOSE_SUCCESS) && (i < componentCount); i++) {
         ret = wolfCose_EatPsaEncodeComponent(&ctx, &claims->components[i]);
     }
     if (ret == WOLFCOSE_SUCCESS) {
@@ -694,7 +692,9 @@ static int wolfCose_EatPsaMapHasPriorLabel(const uint8_t* map, size_t mapSz,
 {
     int ret;
     WOLFCOSE_CBOR_CTX scan;
+    WOLFCOSE_EAT_PSA_LABEL prior;
     size_t count = 0u;
+    size_t countBound = 0u;
     size_t i;
 
     if ((map == NULL) || (label == NULL) || (duplicate == NULL) ||
@@ -708,18 +708,20 @@ static int wolfCose_EatPsaMapHasPriorLabel(const uint8_t* map, size_t mapSz,
     if (ret == WOLFCOSE_SUCCESS) {
         ret = WOLFCOSE_EAT_PSA_DECODE_MAP(&scan, &count);
     }
-    for (i = 0u; (ret == WOLFCOSE_SUCCESS) && (i < count) &&
-         (scan.idx < before); i++) {
-        WOLFCOSE_EAT_PSA_LABEL prior;
-
-        ret = wolfCose_EatPsaDecodeLabel(&scan, &prior);
-        if ((ret == WOLFCOSE_SUCCESS) &&
-            (wolfCose_EatPsaLabelsEqual(&prior, label) != 0)) {
-            *duplicate = 1;
-            break;
-        }
-        if (ret == WOLFCOSE_SUCCESS) {
-            ret = WOLFCOSE_EAT_PSA_SKIP(&scan);
+    countBound = count;
+    for (i = 0u; (ret == WOLFCOSE_SUCCESS) && (i < countBound); i++) {
+        if ((*duplicate == 0) && (scan.idx < before)) {
+            ret = wolfCose_EatPsaDecodeLabel(&scan, &prior);
+            if ((ret == WOLFCOSE_SUCCESS) &&
+                (wolfCose_EatPsaLabelsEqual(&prior, label) != 0)) {
+                *duplicate = 1;
+            }
+            else if (ret == WOLFCOSE_SUCCESS) {
+                ret = WOLFCOSE_EAT_PSA_SKIP(&scan);
+            }
+            else {
+                /* Decode failure is returned below. */
+            }
         }
     }
     if ((ret == WOLFCOSE_SUCCESS) && (*duplicate == 0) &&
@@ -735,6 +737,7 @@ static int wolfCose_EatPsaDecodeComponent(WOLFCOSE_CBOR_CTX* ctx,
 {
     int ret;
     size_t count = 0u;
+    size_t countBound = 0u;
     size_t i;
     size_t mapStart = 0u;
     uint32_t seen = 0u;
@@ -751,7 +754,8 @@ static int wolfCose_EatPsaDecodeComponent(WOLFCOSE_CBOR_CTX* ctx,
         (count > WOLFCOSE_EAT_PSA_MAX_COMPONENT_CLAIMS)) {
         ret = WOLFCOSE_E_EAT_PSA_CLAIM;
     }
-    for (i = 0u; (ret == WOLFCOSE_SUCCESS) && (i < count); i++) {
+    countBound = count;
+    for (i = 0u; (ret == WOLFCOSE_SUCCESS) && (i < countBound); i++) {
         WOLFCOSE_EAT_PSA_LABEL label;
         size_t labelStart = ctx->idx - mapStart;
         int64_t labelVal = 0;
@@ -847,12 +851,16 @@ static int wolfCose_EatPsaDecodeComponents(WOLFCOSE_CBOR_CTX* ctx,
     int ret;
     size_t i;
     size_t count = 0u;
+    size_t countBound = 0u;
     size_t startIdx = 0u;
-    const uint8_t* start;
+    const uint8_t* start = NULL;
     WOLFCOSE_EAT_PSA_COMPONENT component;
 
-    if ((ctx == NULL) || (token == NULL) || (ctx->idx >= ctx->bufSz)) {
+    if ((ctx == NULL) || (token == NULL)) {
         ret = WOLFCOSE_E_INVALID_ARG;
+    }
+    else if (ctx->idx >= ctx->bufSz) {
+        ret = WOLFCOSE_E_CBOR_MALFORMED;
     }
     else {
         startIdx = ctx->idx;
@@ -863,7 +871,8 @@ static int wolfCose_EatPsaDecodeComponents(WOLFCOSE_CBOR_CTX* ctx,
         ((count == 0u) || (count > WOLFCOSE_EAT_PSA_MAX_COMPONENTS))) {
         ret = WOLFCOSE_E_EAT_PSA_CLAIM;
     }
-    for (i = 0u; (ret == WOLFCOSE_SUCCESS) && (i < count); i++) {
+    countBound = count;
+    for (i = 0u; (ret == WOLFCOSE_SUCCESS) && (i < countBound); i++) {
         ret = wolfCose_EatPsaDecodeComponent(ctx, &component);
     }
     if (ret == WOLFCOSE_SUCCESS) {
@@ -885,7 +894,7 @@ static int wolfCose_EatPsaSetProfile(WOLFCOSE_EAT_PSA_TOKEN* token,
     if (profile == WOLFCOSE_EAT_PSA_PROFILE_CURRENT) {
 #if defined(WOLFCOSE_EAT_PSA_CURRENT) && defined(WOLFCOSE_EAT_PSA_TFM_FULL)
         expected = kEatPsaTfmProfile;
-        expectedLen = sizeof(kEatPsaTfmProfile) - 1u;
+        expectedLen = sizeof(kEatPsaTfmProfile);
 #else
         /* RFC 9783 Section 5.2 requires a #tfm receiver to accept both
          * envelopes and every mandatory ESxxx/HMACxxx algorithm. A selective
@@ -896,11 +905,15 @@ static int wolfCose_EatPsaSetProfile(WOLFCOSE_EAT_PSA_TOKEN* token,
     }
     else if (profile == WOLFCOSE_EAT_PSA_PROFILE_OLD) {
 #if defined(WOLFCOSE_EAT_PSA_LEGACY)
-        static const uint8_t legacyProfile[] =
-            WOLFCOSE_EAT_PSA_PROFILE_LEGACY;
+        /* The bytes of WOLFCOSE_EAT_PSA_PROFILE_LEGACY. */
+        static const uint8_t legacyProfile[] = {
+            0x50u, 0x53u, 0x41u, 0x5Fu, 0x49u, 0x4Fu, 0x54u, 0x5Fu,
+            0x50u, 0x52u, 0x4Fu, 0x46u, 0x49u, 0x4Cu, 0x45u, 0x5Fu,
+            0x31u
+        };
 
         expected = legacyProfile;
-        expectedLen = sizeof(legacyProfile) - 1u;
+        expectedLen = sizeof(legacyProfile);
 #else
         ret = WOLFCOSE_E_EAT_PSA_PROFILE;
 #endif
@@ -1037,6 +1050,7 @@ static int wolfCose_EatPsaDecodeClaims(const uint8_t* payload,
     int ret;
     WOLFCOSE_CBOR_CTX ctx;
     size_t count = 0u;
+    size_t countBound = 0u;
     size_t i;
     size_t mapStart = 0u;
     uint32_t seen = 0u;
@@ -1058,7 +1072,8 @@ static int wolfCose_EatPsaDecodeClaims(const uint8_t* payload,
         (count > WOLFCOSE_EAT_PSA_MAX_CLAIMS)) {
         ret = WOLFCOSE_E_EAT_PSA_CLAIM;
     }
-    for (i = 0u; (ret == WOLFCOSE_SUCCESS) && (i < count); i++) {
+    countBound = count;
+    for (i = 0u; (ret == WOLFCOSE_SUCCESS) && (i < countBound); i++) {
         WOLFCOSE_EAT_PSA_LABEL label;
         size_t labelStart = ctx.idx - mapStart;
         int64_t labelVal = 0;
@@ -1445,6 +1460,16 @@ int wc_CoseEatPsaToken_Verify(const WOLFCOSE_KEY* key,
          (expectedNonceLen != 64u))) {
         ret = WOLFCOSE_E_INVALID_ARG;
     }
+#ifdef WOLFCOSE_CHECK_WORD32_LEN
+    else if ((wolfCose_LenFitsWord32(inSz) == 0) ||
+             (wolfCose_LenFitsWord32(scratchSz) == 0)) {
+        ret = WOLFCOSE_E_INVALID_ARG;
+    }
+#endif
+    else if (wolfCose_ScratchOverlaps(scratch, scratchSz, in, inSz,
+                 NULL, 0u, NULL, 0u, NULL, 0u) != 0) {
+        ret = WOLFCOSE_E_INVALID_ARG;
+    }
     else {
         (void)XMEMCPY(expectedNonceCopy, expectedNonce, expectedNonceLen);
         (void)XMEMSET(token, 0, sizeof(*token));
@@ -1508,6 +1533,9 @@ int wc_CoseEatPsaToken_VerifyByUeid(WOLFCOSE_EAT_PSA_KEY_RESOLVER resolver,
     WOLFCOSE_EAT_PSA_TOKEN untrusted;
     WOLFCOSE_KEY key;
     uint8_t expectedNonceCopy[64] = { 0 };
+    uint8_t ueidCopy[33] = { 0 };
+    size_t ueidLen = 0u;
+    WOLFCOSE_EAT_PSA_PROFILE profile = WOLFCOSE_EAT_PSA_PROFILE_NONE;
 
     (void)XMEMSET(&key, 0, sizeof(key));
 
@@ -1515,6 +1543,16 @@ int wc_CoseEatPsaToken_VerifyByUeid(WOLFCOSE_EAT_PSA_KEY_RESOLVER resolver,
         (scratch == NULL) || (token == NULL) ||
         ((expectedNonceLen != 32u) && (expectedNonceLen != 48u) &&
          (expectedNonceLen != 64u))) {
+        ret = WOLFCOSE_E_INVALID_ARG;
+    }
+#ifdef WOLFCOSE_CHECK_WORD32_LEN
+    else if ((wolfCose_LenFitsWord32(inSz) == 0) ||
+             (wolfCose_LenFitsWord32(scratchSz) == 0)) {
+        ret = WOLFCOSE_E_INVALID_ARG;
+    }
+#endif
+    else if (wolfCose_ScratchOverlaps(scratch, scratchSz, in, inSz,
+                 NULL, 0u, NULL, 0u, NULL, 0u) != 0) {
         ret = WOLFCOSE_E_INVALID_ARG;
     }
     else {
@@ -1529,16 +1567,35 @@ int wc_CoseEatPsaToken_VerifyByUeid(WOLFCOSE_EAT_PSA_KEY_RESOLVER resolver,
     if (ret == WOLFCOSE_SUCCESS) {
         ret = wolfCose_EatPsaDecodeClaims(payload, payloadLen, &untrusted);
     }
+    /* Snapshot the identity that selects the key for the binding check. */
+    if (ret == WOLFCOSE_SUCCESS) {
+        if ((untrusted.ueid.data == NULL) ||
+            (untrusted.ueid.len > sizeof(ueidCopy))) {
+            ret = WOLFCOSE_E_EAT_PSA_CLAIM;
+        }
+        else {
+            (void)XMEMCPY(ueidCopy, untrusted.ueid.data, untrusted.ueid.len);
+            ueidLen = untrusted.ueid.len;
+            profile = untrusted.profile;
+        }
+    }
     if (ret == WOLFCOSE_SUCCESS) {
         ret = wc_CoseKey_Init(&key);
     }
     if (ret == WOLFCOSE_SUCCESS) {
-        ret = resolver(resolverCtx, untrusted.profile, untrusted.ueid.data,
-            untrusted.ueid.len, alg, &key);
+        ret = resolver(resolverCtx, profile, untrusted.ueid.data, ueidLen,
+            alg, &key);
     }
     if (ret == WOLFCOSE_SUCCESS) {
         ret = wc_CoseEatPsaToken_Verify(&key, in, inSz, expectedNonceCopy,
             expectedNonceLen, scratch, scratchSz, token);
+    }
+    /* The authenticated token must carry the identity the key was chosen for. */
+    if ((ret == WOLFCOSE_SUCCESS) &&
+        ((token->profile != profile) || (token->ueid.len != ueidLen) ||
+         (wolfCose_EatPsaConstantCompare(token->ueid.data, ueidCopy,
+                                         ueidLen) != 0))) {
+        ret = WOLFCOSE_E_EAT_PSA_KEY;
     }
     if ((ret != WOLFCOSE_SUCCESS) && (token != NULL)) {
         (void)XMEMSET(token, 0, sizeof(*token));
@@ -1557,6 +1614,7 @@ int wc_CoseEatPsaToken_ForEachComponent(const WOLFCOSE_EAT_PSA_TOKEN* token,
     int ret;
     WOLFCOSE_CBOR_CTX ctx;
     size_t count = 0u;
+    size_t countBound = 0u;
     size_t i;
     WOLFCOSE_EAT_PSA_COMPONENT component;
 
@@ -1582,7 +1640,8 @@ int wc_CoseEatPsaToken_ForEachComponent(const WOLFCOSE_EAT_PSA_TOKEN* token,
         (count != token->componentCount)) {
         ret = WOLFCOSE_E_EAT_PSA_CLAIM;
     }
-    for (i = 0u; (ret == WOLFCOSE_SUCCESS) && (i < count); i++) {
+    countBound = count;
+    for (i = 0u; (ret == WOLFCOSE_SUCCESS) && (i < countBound); i++) {
         ret = wolfCose_EatPsaDecodeComponent(&ctx, &component);
         if (ret == WOLFCOSE_SUCCESS) {
             ret = cb(cbCtx, &component);

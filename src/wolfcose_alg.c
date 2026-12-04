@@ -339,6 +339,14 @@ int wolfCose_CrvKeySize(int32_t crv, size_t* keySz)
     return ret;
 }
 
+int wolfCose_KeyIsSymmetric(const WOLFCOSE_KEY* key)
+{
+    /* A decoded raw symmetric key keeps no attachment of its own. */
+    return ((key->kty == WOLFCOSE_KTY_SYMMETRIC) &&
+            ((key->attachedType == WOLFCOSE_ATT_NONE) ||
+             (key->attachedType == WOLFCOSE_ATT_SYMMETRIC))) ? 1 : 0;
+}
+
 #ifdef HAVE_ECC
 int wolfCose_CrvToWcCurve(int32_t crv, int* wcCrv)
 {
@@ -350,13 +358,13 @@ int wolfCose_CrvToWcCurve(int32_t crv, int* wcCrv)
     else {
         switch (crv) {
             case WOLFCOSE_CRV_P256:
-                *wcCrv = ECC_SECP256R1;
+                *wcCrv = (int)ECC_SECP256R1;
                 break;
             case WOLFCOSE_CRV_P384:
-                *wcCrv = ECC_SECP384R1;
+                *wcCrv = (int)ECC_SECP384R1;
                 break;
             case WOLFCOSE_CRV_P521:
-                *wcCrv = ECC_SECP521R1;
+                *wcCrv = (int)ECC_SECP521R1;
                 break;
             default:
                 ret = WOLFCOSE_E_COSE_BAD_ALG;
@@ -369,7 +377,7 @@ int wolfCose_CrvToWcCurve(int32_t crv, int* wcCrv)
 int wolfCose_EccKeyCheckCurve(int32_t crv, ecc_key* eccKey)
 {
     int ret = WOLFCOSE_SUCCESS;
-    int expectedCrv = ECC_CURVE_INVALID;
+    int expectedCrv = (int)ECC_CURVE_INVALID;
     int actualSz = 0;
     size_t expectedSz = 0;
 
@@ -393,7 +401,7 @@ int wolfCose_EccKeyCheckCurve(int32_t crv, ecc_key* eccKey)
     }
     if ((ret == WOLFCOSE_SUCCESS) && (actualSz != 0) &&
         (eccKey->dp != NULL)) {
-        int actualCrv = ECC_CURVE_INVALID;
+        int actualCrv = (int)ECC_CURVE_INVALID;
 
         /* FIPS wc_ecc_get_curve_id() does not bounds-check idx, and a dp-params
          * key carries idx -1, so only look it up when the index is valid. */
@@ -722,9 +730,10 @@ int wolfCose_RsaPssCheckKey(const WOLFCOSE_KEY* key,
                     modulusMaterialized = 1;
                 }
                 else {
-                    size_t i = 0u;
+                    size_t i;
+                    size_t modulusBytes = (size_t)modulusLen32;
 
-                    for (; i < (size_t)modulusLen32; i++) {
+                    for (i = 0u; i < modulusBytes; i++) {
                         if (modulus[i] != 0u) {
                             modulusMaterialized = 1;
                         }

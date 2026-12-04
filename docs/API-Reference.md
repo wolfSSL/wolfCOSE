@@ -1065,7 +1065,7 @@ Decrypt a COSE_Encrypt message as a specific recipient.
 Every recipient must declare its key-management algorithm. Direct encryption
 algorithms may coexist with each other, direct key agreement requires one
 recipient, and key-transport algorithms may coexist with each other. Direct
-recipients must carry an empty bstr or null ciphertext item. If the body
+recipients must carry an empty byte string as the ciphertext item. If the body
 algorithm is only in the unprotected header,
 `recipient->key->alg` must pin the same algorithm.
 
@@ -1141,7 +1141,7 @@ int wc_CoseMac_Verify(
 Verify a COSE_Mac message as a specific recipient.
 
 Every recipient must declare `WOLFCOSE_ALG_DIRECT`, sibling recipients must use
-direct mode, and the recipient ciphertext item must be an empty bstr or null.
+direct mode, and the recipient ciphertext item must be an empty byte string.
 If the body algorithm is only in the unprotected header, `recipient->key->alg` must
 pin the same algorithm.
 

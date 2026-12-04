@@ -247,7 +247,8 @@ WOLFCOSE_API int wc_CoseEatPsaToken_CreateMac0(const WOLFCOSE_KEY* key,
  * \param inSz Length of \p in in bytes.
  * \param expectedNonce Required challenge of 32, 48, or 64 bytes.
  * \param expectedNonceLen Length of \p expectedNonce.
- * \param scratch Caller-owned COSE verification workspace.
+ * \param scratch Caller-owned COSE verification workspace. It must not overlap
+ *                \p in; an overlap returns WOLFCOSE_E_INVALID_ARG.
  * \param scratchSz Capacity of \p scratch in bytes.
  * \param token Output token. It is fully zeroed on every failure.
  * \return WOLFCOSE_SUCCESS, a COSE verification error,
@@ -267,7 +268,9 @@ WOLFCOSE_API int wc_CoseEatPsaToken_Verify(const WOLFCOSE_KEY* key,
  *
  * The resolver receives routing data before cryptographic verification. It
  * must select a candidate key only; policy and authorization decisions belong
- * after this function succeeds.
+ * after this function succeeds. The call fails with WOLFCOSE_E_EAT_PSA_KEY
+ * unless the authenticated token carries the same UEID and profile that the
+ * resolver saw. Keep \p in unchanged during the call.
  *
  * \param resolver Callback that supplies a caller-owned key description.
  * \param resolverCtx Opaque callback context, which may be NULL.
@@ -275,7 +278,8 @@ WOLFCOSE_API int wc_CoseEatPsaToken_Verify(const WOLFCOSE_KEY* key,
  * \param inSz Length of \p in in bytes.
  * \param expectedNonce Required challenge of 32, 48, or 64 bytes.
  * \param expectedNonceLen Length of \p expectedNonce.
- * \param scratch Caller-owned COSE verification workspace.
+ * \param scratch Caller-owned COSE verification workspace. It must not overlap
+ *                \p in; an overlap returns WOLFCOSE_E_INVALID_ARG.
  * \param scratchSz Capacity of \p scratch in bytes.
  * \param token Output token. It is fully zeroed on every failure.
  * \return WOLFCOSE_SUCCESS or the resolver, COSE, claim, profile, nonce, or

@@ -58,11 +58,6 @@
  * of wc_ForceZero so wolfCOSE links against the full wolfSSL 5.x range
  * (wc_ForceZero only became a public WOLFSSL_API symbol in v5.8.4).
  */
-#ifdef WOLFCOSE_TEST_ZEROIZE_HOOK
-/* Test build records every scrub (pointer, length) so unit tests can assert a
- * given call site ran. Defined by the test translation unit. */
-extern void wolfCose_TestZeroizeRecord(const void* mem, size_t len);
-#endif
 
 static void wolfCose_ZeroBarrier(const void* mem)
 {
@@ -89,6 +84,63 @@ WOLFCOSE_LOCAL void wolfCose_ForceZero(void* mem, size_t len)
 #endif
 }
 
+/* unsigned char keeps the object-to-byte view within the character exception. */
+int wolfCose_RangesOverlap(const unsigned char* a, size_t aLen,
+                           const unsigned char* b, size_t bLen)
+{
+    int overlaps = 0;
+
+    if ((a != NULL) && (b != NULL) && (aLen != 0u) && (bLen != 0u)) {
+        /* uintptr_t is used intentionally: relational comparison of pointers
+         * to unrelated caller-owned objects is not defined by ISO C. */
+        uintptr_t aStart = (uintptr_t)a;
+        uintptr_t bStart = (uintptr_t)b;
+
+        if ((aStart <= bStart) && ((bStart - aStart) < (uintptr_t)aLen)) {
+            overlaps = 1;
+        }
+        else if ((aStart > bStart) &&
+                 ((aStart - bStart) < (uintptr_t)bLen)) {
+            overlaps = 1;
+        }
+        else {
+            /* The nonempty ranges are disjoint. */
+        }
+    }
+    return overlaps;
+}
+
+int wolfCose_ScratchOverlaps(const uint8_t* scratch, size_t scratchSz,
+    const uint8_t* a, size_t aLen, const uint8_t* b, size_t bLen,
+    const uint8_t* c, size_t cLen, const uint8_t* d, size_t dLen)
+{
+    return ((wolfCose_RangesOverlap(scratch, scratchSz, a, aLen) != 0) ||
+            (wolfCose_RangesOverlap(scratch, scratchSz, b, bLen) != 0) ||
+            (wolfCose_RangesOverlap(scratch, scratchSz, c, cLen) != 0) ||
+            (wolfCose_RangesOverlap(scratch, scratchSz, d, dLen) != 0)) ?
+        1 : 0;
+}
+
+#if defined(WOLFCOSE_HAVE_MLDSA) && defined(WOLFCOSE_KEY_DECODE) && \
+    defined(WC_MLDSA_CACHE_PRIV_VECTORS)
+/* Older wolfSSL releases free the cached s1/s2/t0 allocation unwiped in
+ * SetParams, so scrub it first; a failed SetParams then rebuilds the cache. */
+void wolfCose_MlDsaWipePrivVectors(wc_MlDsaKey* key)
+{
+#if defined(WC_MLDSA_FIXED_ARRAY)
+    (void)wolfCose_ForceZero(key->s1, sizeof(key->s1));
+    (void)wolfCose_ForceZero(key->s2, sizeof(key->s2));
+    (void)wolfCose_ForceZero(key->t0, sizeof(key->t0));
+#else
+    if ((key->s1 != NULL) && (key->params != NULL)) {
+        (void)wolfCose_ForceZero(key->s1, (size_t)key->params->s1Sz +
+            (2u * (size_t)key->params->s2Sz));
+    }
+#endif
+    key->privVecsSet = 0u;
+}
+#endif
+
 #if defined(WOLFCOSE_HAVE_MLDSA) && defined(WOLFCOSE_KEY_DECODE) && \
     !defined(WOLFSSL_MLDSA_NO_MAKE_KEY) && \
     !defined(WOLFSSL_MLDSA_ASSIGN_KEY)
@@ -106,11 +158,8 @@ void wolfCose_MlDsaImportRollback(wc_MlDsaKey* key, byte level)
 #else
     (void)wolfCose_ForceZero(key->k, sizeof(key->k));
 #endif
-#if defined(WC_MLDSA_FIXED_ARRAY) && \
-    defined(WC_MLDSA_CACHE_PRIV_VECTORS)
-    (void)wolfCose_ForceZero(key->s1, sizeof(key->s1));
-    (void)wolfCose_ForceZero(key->s2, sizeof(key->s2));
-    (void)wolfCose_ForceZero(key->t0, sizeof(key->t0));
+#if defined(WC_MLDSA_CACHE_PRIV_VECTORS)
+    wolfCose_MlDsaWipePrivVectors(key);
 #endif
 #ifndef USE_INTEL_SPEEDUP
     wc_Shake256_Free(&key->shake);

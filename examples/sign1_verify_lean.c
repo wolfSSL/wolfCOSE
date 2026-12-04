@@ -61,6 +61,8 @@ int main(void)
     WOLFCOSE_KEY   key;
     WOLFCOSE_HDR   hdr;
     uint8_t scratch[256];
+    uint8_t qx[sizeof(PUB_X)];
+    uint8_t qy[sizeof(PUB_Y)];
     const uint8_t* payload = NULL;
     size_t         payloadLen = 0;
     int            ret;
@@ -72,8 +74,10 @@ int main(void)
     }
 
     /* Import the public key only. A NULL private scalar keeps this public. */
-    ret = wc_ecc_import_unsigned(&eccKey, (byte*)PUB_X, (byte*)PUB_Y, NULL,
-                                 ECC_SECP256R1);
+    /* Older wolfSSL releases take non-const coordinates. */
+    (void)XMEMCPY(qx, PUB_X, sizeof(qx));
+    (void)XMEMCPY(qy, PUB_Y, sizeof(qy));
+    ret = wc_ecc_import_unsigned(&eccKey, qx, qy, NULL, ECC_SECP256R1);
     if (ret == 0) {
         ret = wc_CoseKey_Init(&key);
     }

@@ -319,6 +319,7 @@ int wc_CoseMac0_Create(const WOLFCOSE_KEY* key, int32_t alg,
     uint8_t* out, size_t outSz, size_t* outLen)
 {
     int ret = WOLFCOSE_SUCCESS;
+    int scratchUsed = 0;
 #ifdef WOLFCOSE_HAVE_HMAC
     Hmac hmac;
     int hmacInited = 0;
@@ -363,6 +364,30 @@ int wc_CoseMac0_Create(const WOLFCOSE_KEY* key, int32_t alg,
         ret = WOLFCOSE_E_INVALID_ARG;
     }
 #endif
+    if ((ret == WOLFCOSE_SUCCESS) &&
+        (wolfCose_ScratchOverlaps(scratch, scratchSz, payload, payloadLen,
+            detachedPayload, detachedLen, extAad, extAadLen, out, outSz) != 0)) {
+        ret = WOLFCOSE_E_INVALID_ARG;
+    }
+#ifdef WOLFCOSE_CHECK_WORD32_LEN
+    if ((ret == WOLFCOSE_SUCCESS) && (wolfCose_LenFitsWord32(kidLen) == 0)) {
+        ret = WOLFCOSE_E_INVALID_ARG;
+    }
+#endif
+    if ((ret == WOLFCOSE_SUCCESS) &&
+        (wolfCose_ScratchOverlaps(scratch, scratchSz, kid, kidLen,
+            NULL, 0u, NULL, 0u, NULL, 0u) != 0)) {
+        ret = WOLFCOSE_E_INVALID_ARG;
+    }
+    if ((ret == WOLFCOSE_SUCCESS) &&
+        (wolfCose_ScratchOverlaps(scratch, scratchSz,
+            (const uint8_t*)outLen, sizeof(*outLen),
+            NULL, 0u, NULL, 0u, NULL, 0u) != 0)) {
+        ret = WOLFCOSE_E_INVALID_ARG;
+    }
+    if (ret == WOLFCOSE_SUCCESS) {
+        scratchUsed = 1;
+    }
     /* Reject ambiguous inline+detached input. */
     if ((ret == WOLFCOSE_SUCCESS) &&
         (payload != NULL) && (detachedPayload != NULL)) {
@@ -381,7 +406,7 @@ int wc_CoseMac0_Create(const WOLFCOSE_KEY* key, int32_t alg,
         ret = WOLFCOSE_E_INVALID_ARG;
     }
 
-    if ((ret == WOLFCOSE_SUCCESS) && (key->kty != WOLFCOSE_KTY_SYMMETRIC)) {
+    if ((ret == WOLFCOSE_SUCCESS) && (wolfCose_KeyIsSymmetric(key) == 0)) {
         ret = WOLFCOSE_E_COSE_KEY_TYPE;
     }
     /* RFC 9052 §7: when key->alg is set it MUST match the message alg. */
@@ -412,9 +437,7 @@ int wc_CoseMac0_Create(const WOLFCOSE_KEY* key, int32_t alg,
     /* Compute MAC based on algorithm type */
 #ifdef WOLFCOSE_HAVE_HMAC
     if ((ret == WOLFCOSE_SUCCESS) && (wolfCose_IsHmacAlg(alg) != 0)) {
-        if (ret == WOLFCOSE_SUCCESS) {
-            ret = wolfCose_HmacType(alg, &hmacType);
-        }
+        ret = wolfCose_HmacType(alg, &hmacType);
         if (ret == WOLFCOSE_SUCCESS) {
             ret = wc_HmacInit(&hmac, NULL, INVALID_DEVID);
             if (ret != 0) {
@@ -531,9 +554,11 @@ int wc_CoseMac0_Create(const WOLFCOSE_KEY* key, int32_t alg,
     if (hmacInited != 0) {
         (void)wc_HmacFree(&hmac);
     }
+    /* wc_HmacFree does not clear the key-derived pads in every module. */
+    (void)wolfCose_ForceZero(&hmac, sizeof(hmac));
 #endif
     (void)wolfCose_ForceZero(tagBuf, sizeof(tagBuf));
-    if (scratch != NULL) {
+    if ((scratch != NULL) && (scratchUsed != 0)) {
         (void)wolfCose_ForceZero(scratch, scratchSz);
     }
     if ((ret != WOLFCOSE_SUCCESS) && (out != NULL)) {
@@ -577,6 +602,7 @@ int wolfCose_Mac0_Verify_ex(const WOLFCOSE_KEY* key,
     const uint8_t* verifyPayload = NULL;
     size_t verifyPayloadLen = 0;
     int algProtected = 0;
+    int scratchUsed = 0;
 
     if ((key == NULL) || (in == NULL) || (scratch == NULL) || (hdr == NULL) ||
         (payload == NULL) || (payloadLen == NULL)) {
@@ -595,8 +621,22 @@ int wolfCose_Mac0_Verify_ex(const WOLFCOSE_KEY* key,
         ret = WOLFCOSE_E_INVALID_ARG;
     }
 #endif
+    if ((ret == WOLFCOSE_SUCCESS) &&
+        (wolfCose_ScratchOverlaps(scratch, scratchSz, in, inSz,
+            detachedPayload, detachedLen, extAad, extAadLen, NULL, 0u) != 0)) {
+        ret = WOLFCOSE_E_INVALID_ARG;
+    }
+    if ((ret == WOLFCOSE_SUCCESS) &&
+        (wolfCose_ScratchOverlaps(scratch, scratchSz, (const uint8_t*)hdr,
+            sizeof(*hdr), (const uint8_t*)payload, sizeof(*payload),
+            (const uint8_t*)payloadLen, sizeof(*payloadLen), NULL, 0u) != 0)) {
+        ret = WOLFCOSE_E_INVALID_ARG;
+    }
+    if (ret == WOLFCOSE_SUCCESS) {
+        scratchUsed = 1;
+    }
 
-    if ((ret == WOLFCOSE_SUCCESS) && (key->kty != WOLFCOSE_KTY_SYMMETRIC)) {
+    if ((ret == WOLFCOSE_SUCCESS) && (wolfCose_KeyIsSymmetric(key) == 0)) {
         ret = WOLFCOSE_E_COSE_KEY_TYPE;
     }
 
@@ -665,6 +705,10 @@ int wolfCose_Mac0_Verify_ex(const WOLFCOSE_KEY* key,
         else {
             ret = wolfCose_CBOR_DecodeBstr_ex(&ctx, &payloadData,
                 &payloadDataLen, flags);
+            /* A message with its own payload must not also take a detached one. */
+            if ((ret == WOLFCOSE_SUCCESS) && (detachedPayload != NULL)) {
+                ret = WOLFCOSE_E_INVALID_ARG;
+            }
             if (ret == WOLFCOSE_SUCCESS) {
                 verifyPayload = payloadData;
                 verifyPayloadLen = payloadDataLen;
@@ -712,9 +756,7 @@ int wolfCose_Mac0_Verify_ex(const WOLFCOSE_KEY* key,
     /* Compute MAC based on algorithm type */
 #ifdef WOLFCOSE_HAVE_HMAC
     if ((ret == WOLFCOSE_SUCCESS) && (wolfCose_IsHmacAlg(alg) != 0)) {
-        if (ret == WOLFCOSE_SUCCESS) {
-            ret = wolfCose_HmacType(alg, &hmacType);
-        }
+        ret = wolfCose_HmacType(alg, &hmacType);
         if (ret == WOLFCOSE_SUCCESS) {
             ret = wc_HmacInit(&hmac, NULL, INVALID_DEVID);
             if (ret != 0) {
@@ -801,9 +843,11 @@ int wolfCose_Mac0_Verify_ex(const WOLFCOSE_KEY* key,
     if (hmacInited != 0) {
         (void)wc_HmacFree(&hmac);
     }
+    /* wc_HmacFree does not clear the key-derived pads in every module. */
+    (void)wolfCose_ForceZero(&hmac, sizeof(hmac));
 #endif
     (void)wolfCose_ForceZero(computedTag, sizeof(computedTag));
-    if (scratch != NULL) {
+    if ((scratch != NULL) && (scratchUsed != 0)) {
         (void)wolfCose_ForceZero(scratch, scratchSz);
     }
 

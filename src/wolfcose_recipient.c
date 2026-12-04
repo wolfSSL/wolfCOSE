@@ -95,19 +95,23 @@ int wolfCose_KeyWrapKeySize(int32_t alg, size_t* keySz)
  * \param out       Output buffer for wrapped key
  * \param outSz     Output buffer size
  * \param outLen    Output: wrapped key length (cekLen + 8)
+ * \param aes       Caller's unused AES context; freed and wiped on return
  * \return WOLFCOSE_SUCCESS or error code
  */
 int wolfCose_KeyWrap(int32_t alg, const WOLFCOSE_KEY* kek,
                              const uint8_t* cek, size_t cekLen,
-                             uint8_t* out, size_t outSz, size_t* outLen)
+                             uint8_t* out, size_t outSz, size_t* outLen,
+                             Aes* aes)
 {
     int ret;
     size_t expectedKeySz;
+    int aesInited = 0;
 
-    if ((kek == NULL) || (cek == NULL) || (out == NULL) || (outLen == NULL)) {
+    if ((kek == NULL) || (cek == NULL) || (out == NULL) || (outLen == NULL) ||
+        (aes == NULL)) {
         ret = WOLFCOSE_E_INVALID_ARG;
     }
-    else if (kek->kty != WOLFCOSE_KTY_SYMMETRIC) {
+    else if (wolfCose_KeyIsSymmetric(kek) == 0) {
         ret = WOLFCOSE_E_COSE_KEY_TYPE;
     }
     else {
@@ -126,11 +130,24 @@ int wolfCose_KeyWrap(int32_t alg, const WOLFCOSE_KEY* kek,
         }
     }
 
+    /* An owned Aes lets the KEK schedule be wiped; wc_AesKeyWrap may not. */
+    if (ret == WOLFCOSE_SUCCESS) {
+        if (wc_AesInit(aes, NULL, INVALID_DEVID) != 0) {
+            ret = WOLFCOSE_E_CRYPTO;
+        }
+        else {
+            aesInited = 1;
+        }
+    }
+    if ((ret == WOLFCOSE_SUCCESS) &&
+        (wc_AesSetKey(aes, kek->key.symm.key, (word32)kek->key.symm.keyLen,
+                      NULL, AES_ENCRYPTION) != 0)) {
+        ret = WOLFCOSE_E_CRYPTO;
+    }
     if (ret == WOLFCOSE_SUCCESS) {
         int wrapRet;
-        wrapRet = wc_AesKeyWrap(kek->key.symm.key, (word32)kek->key.symm.keyLen,
-                                 cek, (word32)cekLen,
-                                 out, (word32)outSz, NULL);
+        wrapRet = wc_AesKeyWrap_ex(aes, cek, (word32)cekLen,
+                                    out, (word32)outSz, NULL);
         if (wrapRet > 0) {
             *outLen = (size_t)wrapRet;
             ret = WOLFCOSE_SUCCESS;
@@ -138,6 +155,13 @@ int wolfCose_KeyWrap(int32_t alg, const WOLFCOSE_KEY* kek,
         else {
             ret = WOLFCOSE_E_CRYPTO;
         }
+    }
+
+    if (aesInited != 0) {
+        (void)wc_AesFree(aes);
+    }
+    if (aes != NULL) {
+        (void)wolfCose_ForceZero(aes, sizeof(*aes));
     }
 
     return ret;
@@ -153,19 +177,23 @@ int wolfCose_KeyWrap(int32_t alg, const WOLFCOSE_KEY* kek,
  * \param cekOut        Output buffer for unwrapped CEK
  * \param cekOutSz      Output buffer size
  * \param cekLen        Output: unwrapped CEK length
+ * \param aes           Caller's unused AES context; freed and wiped on return
  * \return WOLFCOSE_SUCCESS or error code
  */
 int wolfCose_KeyUnwrap(int32_t alg, const WOLFCOSE_KEY* kek,
                                const uint8_t* wrappedCek, size_t wrappedLen,
-                               uint8_t* cekOut, size_t cekOutSz, size_t* cekLen)
+                               uint8_t* cekOut, size_t cekOutSz, size_t* cekLen,
+                               Aes* aes)
 {
     int ret;
     size_t expectedKeySz;
+    int aesInited = 0;
 
-    if ((kek == NULL) || (wrappedCek == NULL) || (cekOut == NULL) || (cekLen == NULL)) {
+    if ((kek == NULL) || (wrappedCek == NULL) || (cekOut == NULL) ||
+        (cekLen == NULL) || (aes == NULL)) {
         ret = WOLFCOSE_E_INVALID_ARG;
     }
-    else if (kek->kty != WOLFCOSE_KTY_SYMMETRIC) {
+    else if (wolfCose_KeyIsSymmetric(kek) == 0) {
         ret = WOLFCOSE_E_COSE_KEY_TYPE;
     }
     else if (wrappedLen < 24u) {
@@ -189,11 +217,22 @@ int wolfCose_KeyUnwrap(int32_t alg, const WOLFCOSE_KEY* kek,
     }
 
     if (ret == WOLFCOSE_SUCCESS) {
+        if (wc_AesInit(aes, NULL, INVALID_DEVID) != 0) {
+            ret = WOLFCOSE_E_CRYPTO;
+        }
+        else {
+            aesInited = 1;
+        }
+    }
+    if ((ret == WOLFCOSE_SUCCESS) &&
+        (wc_AesSetKey(aes, kek->key.symm.key, (word32)kek->key.symm.keyLen,
+                      NULL, AES_DECRYPTION) != 0)) {
+        ret = WOLFCOSE_E_CRYPTO;
+    }
+    if (ret == WOLFCOSE_SUCCESS) {
         int unwrapRet;
-        unwrapRet = wc_AesKeyUnWrap(kek->key.symm.key,
-                                     (word32)kek->key.symm.keyLen,
-                                     wrappedCek, (word32)wrappedLen,
-                                     cekOut, (word32)cekOutSz, NULL);
+        unwrapRet = wc_AesKeyUnWrap_ex(aes, wrappedCek, (word32)wrappedLen,
+                                        cekOut, (word32)cekOutSz, NULL);
         if (unwrapRet > 0) {
             *cekLen = (size_t)unwrapRet;
             ret = WOLFCOSE_SUCCESS;
@@ -201,6 +240,13 @@ int wolfCose_KeyUnwrap(int32_t alg, const WOLFCOSE_KEY* kek,
         else {
             ret = WOLFCOSE_E_CRYPTO;
         }
+    }
+
+    if (aesInited != 0) {
+        (void)wc_AesFree(aes);
+    }
+    if (aes != NULL) {
+        (void)wolfCose_ForceZero(aes, sizeof(*aes));
     }
 
     return ret;
@@ -222,6 +268,33 @@ int wolfCose_IsKeyWrapAlg(int32_t alg)
 /* ECDH-ES Direct key agreement (RFC 9053 Section 6.3.1).
  * Enabled when ECC and HKDF are available. */
 #if defined(WOLFCOSE_ECDH_ES_DIRECT) && defined(HAVE_ECC) && defined(HAVE_HKDF)
+/* HKDF with an unsalted extract into a local PRK that is always wiped, since
+ * the one-shot wc_HKDF leaves its PRK on the stack in some wolfCrypt modules. */
+static int wolfCose_EcdhEsHkdf(int hashType, const uint8_t* secret,
+                               word32 secretLen, const uint8_t* info,
+                               size_t infoLen, uint8_t* cekOut, size_t cekLen)
+{
+    int ret = WOLFCOSE_SUCCESS;
+    uint8_t prk[WC_MAX_DIGEST_SIZE];
+    int prkLen = wc_HmacSizeByType(hashType);
+
+    if ((prkLen <= 0) || ((size_t)prkLen > sizeof(prk))) {
+        ret = WOLFCOSE_E_CRYPTO;
+    }
+    if ((ret == WOLFCOSE_SUCCESS) &&
+        (wc_HKDF_Extract(hashType, NULL, 0u, secret, secretLen, prk) != 0)) {
+        ret = WOLFCOSE_E_CRYPTO;
+    }
+    if ((ret == WOLFCOSE_SUCCESS) &&
+        (wc_HKDF_Expand(hashType, prk, (word32)prkLen, info, (word32)infoLen,
+                        cekOut, (word32)cekLen) != 0)) {
+        ret = WOLFCOSE_E_CRYPTO;
+    }
+    (void)wolfCose_ForceZero(prk, sizeof(prk));
+
+    return ret;
+}
+
 /**
  * Build COSE_KDF_Context for ECDH key derivation (RFC 9053 Section 5.2).
  *
@@ -468,14 +541,9 @@ int wolfCose_EcdhEsDirect(int32_t alg,
 
     /* Derive CEK using HKDF */
     if (ret == WOLFCOSE_SUCCESS) {
-        int hkdfRet = wc_HKDF(hashType,
-                               sharedSecret, sharedSecretLen,
-                               NULL, 0,  /* No salt for ECDH-ES */
-                               kdfContext, (word32)kdfContextLen,
-                               cekOut, (word32)cekLenBytes);
-        if (hkdfRet != 0) {
-            ret = WOLFCOSE_E_CRYPTO;
-        }
+        ret = wolfCose_EcdhEsHkdf(hashType, sharedSecret, sharedSecretLen,
+                                  kdfContext, kdfContextLen,
+                                  cekOut, cekLenBytes);
     }
 
     /* Export ephemeral public X/Y at full curve length. */
@@ -697,14 +765,9 @@ int wolfCose_EcdhEsDirectRecv(int32_t alg,
 
     /* Derive CEK using HKDF */
     if (ret == WOLFCOSE_SUCCESS) {
-        int hkdfRet = wc_HKDF(hashType,
-                               sharedSecret, sharedSecretLen,
-                               NULL, 0,
-                               kdfContext, (word32)kdfContextLen,
-                               cekOut, (word32)cekLenBytes);
-        if (hkdfRet != 0) {
-            ret = WOLFCOSE_E_CRYPTO;
-        }
+        ret = wolfCose_EcdhEsHkdf(hashType, sharedSecret, sharedSecretLen,
+                                  kdfContext, kdfContextLen,
+                                  cekOut, cekLenBytes);
     }
 
     /* Cleanup: always executed */
@@ -796,6 +859,7 @@ int wolfCose_DecodeEphemeralKey(WOLFCOSE_CBOR_CTX* ctx,
 {
     int ret;
     size_t mapCount = 0;
+    size_t mapCountBound = 0u;
     size_t i;
     int64_t label = 0;
     int haveCrv = 0;
@@ -816,7 +880,8 @@ int wolfCose_DecodeEphemeralKey(WOLFCOSE_CBOR_CTX* ctx,
         mapCount = 0; /* Coverity: clear tainted loop bound */
     }
 
-    for (i = 0; (ret == WOLFCOSE_SUCCESS) && (i < mapCount); i++) {
+    mapCountBound = mapCount;
+    for (i = 0; (ret == WOLFCOSE_SUCCESS) && (i < mapCountBound); i++) {
         ret = wolfCose_SkipIfTstrLabel(ctx, &skipped);
         if ((ret == WOLFCOSE_SUCCESS) && (skipped == 0)) {
             ret = wc_CBOR_DecodeInt(ctx, &label);
@@ -1163,7 +1228,7 @@ int wolfCose_Hpke0SealInit(WOLFCOSE_HPKE_0_SEAL_CTX* sealCtx,
     }
     if (ret == WOLFCOSE_SUCCESS) {
         hpkeRet = wc_ecc_make_key_ex(rng, 32, &sealCtx->ephemeralKey,
-                                      ECC_SECP256R1);
+                                      (int)ECC_SECP256R1);
         if (hpkeRet != 0) {
             ret = WOLFCOSE_E_CRYPTO;
         }

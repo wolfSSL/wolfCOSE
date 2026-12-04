@@ -100,6 +100,7 @@ static int wolfCose_ParseCounterMap(WOLFCOSE_CBOR_CTX* ctx,
     int ret;
     size_t i;
     size_t count = 0u;
+    size_t countBound = 0u;
     WOLFCOSE_HDR_STATE mapState;
 
     wolfCose_HdrStateInit(&mapState);
@@ -113,7 +114,8 @@ static int wolfCose_ParseCounterMap(WOLFCOSE_CBOR_CTX* ctx,
     target->mapCount = count;
     target->mapContentStart = ctx->idx;
 
-    for (i = 0u; (ret == WOLFCOSE_SUCCESS) && (i < count); i++) {
+    countBound = count;
+    for (i = 0u; (ret == WOLFCOSE_SUCCESS) && (i < countBound); i++) {
         WOLFCOSE_CBOR_LABEL label;
         const uint8_t* encodedLabel = NULL;
         const uint8_t* value = NULL;
@@ -307,6 +309,10 @@ static int wolfCose_ParseCounterTarget(const uint8_t* in, size_t inSz,
         else {
             ret = wc_CBOR_DecodeBstr(&ctx, &target->payload,
                                       &target->payloadLen);
+            /* A target with its own payload must not also take a detached one. */
+            if ((ret == WOLFCOSE_SUCCESS) && (detachedPayload != NULL)) {
+                ret = WOLFCOSE_E_INVALID_ARG;
+            }
         }
     }
 
@@ -324,6 +330,7 @@ static int wolfCose_ParseCounterTarget(const uint8_t* in, size_t inSz,
          (target->tag == WOLFCOSE_TAG_ENCRYPT) ||
          (target->tag == WOLFCOSE_TAG_MAC))) {
         size_t childCount = 0u;
+        size_t childCountBound = 0u;
         size_t i;
 
         /* RFC 9338 Section 3.3 counts bstr fields in the selected target,
@@ -335,7 +342,8 @@ static int wolfCose_ParseCounterTarget(const uint8_t* in, size_t inSz,
         if ((ret == WOLFCOSE_SUCCESS) && (childCount == 0u)) {
             ret = WOLFCOSE_E_CBOR_MALFORMED;
         }
-        for (i = 0u; (ret == WOLFCOSE_SUCCESS) && (i < childCount); i++) {
+        childCountBound = childCount;
+        for (i = 0u; (ret == WOLFCOSE_SUCCESS) && (i < childCountBound); i++) {
             if (target->tag == WOLFCOSE_TAG_SIGN) {
                 ret = wolfCose_DecodeSkippedSignature(&ctx);
             }
@@ -426,11 +434,14 @@ static int wolfCose_CounterListInfo(const uint8_t* in, size_t inSz,
     }
     else if ((ret == WOLFCOSE_SUCCESS) &&
              (wc_CBOR_PeekType(&ctx) == WOLFCOSE_CBOR_ARRAY)) {
+        size_t countBound;
+
         if (count > (size_t)WOLFCOSE_MAX_MAP_ITEMS) {
             ret = WOLFCOSE_E_CBOR_MALFORMED;
         }
         info->contentOffset = ctx.idx;
-        for (i = 0u; (ret == WOLFCOSE_SUCCESS) && (i < count); i++) {
+        countBound = count;
+        for (i = 0u; (ret == WOLFCOSE_SUCCESS) && (i < countBound); i++) {
             const uint8_t* value = NULL;
             size_t valueLen = 0u;
 
@@ -482,13 +493,14 @@ static int wolfCose_SelectFullCounter(const uint8_t* in, size_t inSz,
     else if (ret == WOLFCOSE_SUCCESS) {
         WOLFCOSE_CBOR_CTX ctx;
         size_t count = 0u;
+        size_t itemCount = counterIndex + 1u;
         size_t i;
 
         ret = wc_CBOR_DecoderInit(&ctx, in, inSz);
         if (ret == WOLFCOSE_SUCCESS) {
             ret = wc_CBOR_DecodeArrayStart(&ctx, &count);
         }
-        for (i = 0u; (ret == WOLFCOSE_SUCCESS) && (i <= counterIndex); i++) {
+        for (i = 0u; (ret == WOLFCOSE_SUCCESS) && (i < itemCount); i++) {
             ret = wc_CBOR_SkipItem(&ctx, selected, selectedLen);
         }
         (void)count;
@@ -506,10 +518,29 @@ static int wolfCose_BuildCounterStructure(
     const uint8_t* extAad, size_t extAadLen, uint8_t abbreviated,
     uint8_t legacy, uint8_t* scratch, size_t scratchSz, size_t* structLen)
 {
-    static const uint8_t contextCounter[] = "CounterSignature";
-    static const uint8_t contextCounter0[] = "CounterSignature0";
-    static const uint8_t contextCounterV2[] = "CounterSignatureV2";
-    static const uint8_t contextCounter0V2[] = "CounterSignature0V2";
+    /* "CounterSignature" */
+    static const uint8_t contextCounter[] = {
+        0x43u, 0x6Fu, 0x75u, 0x6Eu, 0x74u, 0x65u, 0x72u, 0x53u,
+        0x69u, 0x67u, 0x6Eu, 0x61u, 0x74u, 0x75u, 0x72u, 0x65u
+    };
+    /* "CounterSignature0" */
+    static const uint8_t contextCounter0[] = {
+        0x43u, 0x6Fu, 0x75u, 0x6Eu, 0x74u, 0x65u, 0x72u, 0x53u,
+        0x69u, 0x67u, 0x6Eu, 0x61u, 0x74u, 0x75u, 0x72u, 0x65u,
+        0x30u
+    };
+    /* "CounterSignatureV2" */
+    static const uint8_t contextCounterV2[] = {
+        0x43u, 0x6Fu, 0x75u, 0x6Eu, 0x74u, 0x65u, 0x72u, 0x53u,
+        0x69u, 0x67u, 0x6Eu, 0x61u, 0x74u, 0x75u, 0x72u, 0x65u,
+        0x56u, 0x32u
+    };
+    /* "CounterSignature0V2" */
+    static const uint8_t contextCounter0V2[] = {
+        0x43u, 0x6Fu, 0x75u, 0x6Eu, 0x74u, 0x65u, 0x72u, 0x53u,
+        0x69u, 0x67u, 0x6Eu, 0x61u, 0x74u, 0x75u, 0x72u, 0x65u,
+        0x30u, 0x56u, 0x32u
+    };
     int ret;
     WOLFCOSE_CBOR_CTX ctx;
     const uint8_t* context;
@@ -525,36 +556,36 @@ static int wolfCose_BuildCounterStructure(
         if (legacy != 0u) {
             if (abbreviated != 0u) {
                 context = contextCounter0;
-                contextLen = sizeof(contextCounter0) - 1u;
+                contextLen = sizeof(contextCounter0);
                 arrayCount = 4u;
             }
             else {
                 context = contextCounter;
-                contextLen = sizeof(contextCounter) - 1u;
+                contextLen = sizeof(contextCounter);
                 arrayCount = 5u;
             }
         }
         else if (abbreviated != 0u) {
             if (target->otherCount != 0u) {
                 context = contextCounter0V2;
-                contextLen = sizeof(contextCounter0V2) - 1u;
+                contextLen = sizeof(contextCounter0V2);
                 arrayCount = 5u;
             }
             else {
                 context = contextCounter0;
-                contextLen = sizeof(contextCounter0) - 1u;
+                contextLen = sizeof(contextCounter0);
                 arrayCount = 4u;
             }
         }
         else {
             if (target->otherCount != 0u) {
                 context = contextCounterV2;
-                contextLen = sizeof(contextCounterV2) - 1u;
+                contextLen = sizeof(contextCounterV2);
                 arrayCount = 6u;
             }
             else {
                 context = contextCounter;
-                contextLen = sizeof(contextCounter) - 1u;
+                contextLen = sizeof(contextCounter);
                 arrayCount = 5u;
             }
         }
@@ -718,7 +749,8 @@ static int wolfCose_CounterSignTbs(WOLFCOSE_KEY* key, int32_t alg,
         int digestSz = 0;
         size_t coordSz = 0u;
 
-        if (key->kty != WOLFCOSE_KTY_EC2) {
+        if ((key->kty != WOLFCOSE_KTY_EC2) ||
+            (key->attachedType != WOLFCOSE_ATT_ECC)) {
             ret = WOLFCOSE_E_COSE_KEY_TYPE;
         }
         /* Each ECDSA alg is bound to one curve. */
@@ -770,7 +802,8 @@ static int wolfCose_CounterSignTbs(WOLFCOSE_KEY* key, int32_t alg,
 #ifdef WOLFCOSE_HAVE_EDDSA
         if ((ret == WOLFCOSE_SUCCESS) &&
             (key->crv == WOLFCOSE_CRV_ED25519)) {
-            if (key->key.ed25519 == NULL) {
+            if ((key->attachedType != WOLFCOSE_ATT_ED25519) ||
+                (key->key.ed25519 == NULL)) {
                 ret = WOLFCOSE_E_COSE_KEY_TYPE;
             }
             else {
@@ -788,7 +821,8 @@ static int wolfCose_CounterSignTbs(WOLFCOSE_KEY* key, int32_t alg,
 #ifdef WOLFCOSE_HAVE_ED448
         if ((ret == WOLFCOSE_SUCCESS) &&
             (key->crv == WOLFCOSE_CRV_ED448)) {
-            if (key->key.ed448 == NULL) {
+            if ((key->attachedType != WOLFCOSE_ATT_ED448) ||
+                (key->key.ed448 == NULL)) {
                 ret = WOLFCOSE_E_COSE_KEY_TYPE;
             }
             else {
@@ -993,7 +1027,8 @@ static int wolfCose_CounterVerifyTbs(const WOLFCOSE_KEY* key, int32_t alg,
         int verified = 0;
         size_t coordSz = 0u;
 
-        if (key->kty != WOLFCOSE_KTY_EC2) {
+        if ((key->kty != WOLFCOSE_KTY_EC2) ||
+            (key->attachedType != WOLFCOSE_ATT_ECC)) {
             ret = WOLFCOSE_E_COSE_KEY_TYPE;
         }
         /* Each ECDSA alg is bound to one curve. */
@@ -1121,28 +1156,6 @@ static int wolfCose_CounterVerifyTbs(const WOLFCOSE_KEY* key, int32_t alg,
 }
 #endif /* WOLFCOSE_COUNTERSIGN_VERIFY */
 
-static int wolfCose_RangesOverlap(const uint8_t* a, size_t aLen,
-                                  const uint8_t* b, size_t bLen)
-{
-    int overlaps = 0;
-
-    if ((aLen != 0u) && (bLen != 0u)) {
-        size_t i;
-
-        for (i = 0u; (i < aLen) && (overlaps == 0); i++) {
-            if (&a[i] == b) {
-                overlaps = 1;
-            }
-        }
-        for (i = 0u; (i < bLen) && (overlaps == 0); i++) {
-            if (&b[i] == a) {
-                overlaps = 1;
-            }
-        }
-    }
-    return overlaps;
-}
-
 #if defined(WOLFCOSE_COUNTERSIGN_SIGN)
 /* Every check and size that attaching depends on follows from the expected
  * signature length alone, so this runs before any signer: a request that would
@@ -1196,8 +1209,10 @@ static int wolfCose_PlanAttachCounter(const WOLFCOSE_COUNTER_TARGET* target,
                         ret = WOLFCOSE_E_COSE_BAD_HDR;
                     }
                     else {
+                        size_t newCount = plan->listInfo.count + 1u;
+
                         plan->newValueLen = wolfCose_CborHeadSize(
-                            (uint64_t)(plan->listInfo.count + 1u));
+                            (uint64_t)newCount);
                         ret = wolfCose_SizeAdd(&plan->newValueLen,
                                                contentLen);
                     }
@@ -1274,16 +1289,16 @@ static int wolfCose_AttachCounter(const WOLFCOSE_COUNTER_TARGET* target,
         if (plan->listInfo.isList != 0u) {
             size_t contentLen =
                 plan->oldValueLen - plan->listInfo.contentOffset;
-            headLen = wolfCose_CborHeadSize(
-                (uint64_t)(plan->listInfo.count + 1u));
+            size_t newCount = plan->listInfo.count + 1u;
+
+            headLen = wolfCose_CborHeadSize((uint64_t)newCount);
             (void)XMEMMOVE(&out[target->fullValueStart + headLen],
                 &out[target->fullValueStart + plan->listInfo.contentOffset],
                 contentLen);
             ret = wc_CBOR_EncoderInit(&ctx,
                 &out[target->fullValueStart], plan->newValueLen);
             if (ret == WOLFCOSE_SUCCESS) {
-                ret = wc_CBOR_EncodeArrayStart(&ctx,
-                                                plan->listInfo.count + 1u);
+                ret = wc_CBOR_EncodeArrayStart(&ctx, newCount);
             }
             if (ret == WOLFCOSE_SUCCESS) {
                 ctx.idx = headLen + contentLen;
@@ -1624,7 +1639,7 @@ int wc_Cose_VerifyCounterSignature(const WOLFCOSE_KEY* key,
                                   extAad, extAadLen) != 0)) ||
          ((counterHdr != NULL) &&
           (wolfCose_RangesOverlap(scratch, scratchSz,
-              (const uint8_t*)counterHdr,
+              (const unsigned char*)counterHdr,
               sizeof(*counterHdr)) != 0)))) {
         scratchAliases = 1;
     }

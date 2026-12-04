@@ -1,0 +1,29 @@
+/* Stand-in float.h for the WOLFCOSE_FLOAT format gate probes. */
+#ifndef WOLFCOSE_TEST_FLOAT_PROBE_H
+#define WOLFCOSE_TEST_FLOAT_PROBE_H
+
+#ifndef PROBE_FLT_RADIX
+    #define PROBE_FLT_RADIX 2
+#endif
+#ifndef PROBE_FLT_MANT_DIG
+    #define PROBE_FLT_MANT_DIG 24
+#endif
+#ifndef PROBE_FLT_MAX_EXP
+    #define PROBE_FLT_MAX_EXP 128
+#endif
+#ifndef PROBE_DBL_MANT_DIG
+    #define PROBE_DBL_MANT_DIG 53
+#endif
+#ifndef PROBE_DBL_MAX_EXP
+    #define PROBE_DBL_MAX_EXP 1024
+#endif
+
+#define FLT_RADIX    PROBE_FLT_RADIX
+#define FLT_MANT_DIG PROBE_FLT_MANT_DIG
+#define FLT_MAX_EXP  PROBE_FLT_MAX_EXP
+#define DBL_MANT_DIG PROBE_DBL_MANT_DIG
+#define DBL_MAX_EXP  PROBE_DBL_MAX_EXP
+#define FLT_EPSILON  1.19209290e-7F
+#define DBL_EPSILON  2.2204460492503131e-16
+
+#endif /* WOLFCOSE_TEST_FLOAT_PROBE_H */

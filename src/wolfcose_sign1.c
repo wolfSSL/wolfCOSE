@@ -569,6 +569,7 @@ int wc_CoseSign1_Sign_ex(WOLFCOSE_KEY* key, int32_t alg,
     WC_RNG* rng, uint32_t flags)
 {
     int ret = WOLFCOSE_SUCCESS;
+    int scratchUsed = 0;
     uint8_t protectedBuf[WOLFCOSE_PROTECTED_HDR_MAX];
     size_t protectedLen = 0;
     size_t sigStructLen = 0;
@@ -628,6 +629,30 @@ int wc_CoseSign1_Sign_ex(WOLFCOSE_KEY* key, int32_t alg,
         ret = WOLFCOSE_E_INVALID_ARG;
     }
 #endif
+    if ((ret == WOLFCOSE_SUCCESS) &&
+        (wolfCose_ScratchOverlaps(scratch, scratchSz, payload, payloadLen,
+            detachedPayload, detachedLen, extAad, extAadLen, out, outSz) != 0)) {
+        ret = WOLFCOSE_E_INVALID_ARG;
+    }
+#ifdef WOLFCOSE_CHECK_WORD32_LEN
+    if ((ret == WOLFCOSE_SUCCESS) && (wolfCose_LenFitsWord32(kidLen) == 0)) {
+        ret = WOLFCOSE_E_INVALID_ARG;
+    }
+#endif
+    if ((ret == WOLFCOSE_SUCCESS) &&
+        (wolfCose_ScratchOverlaps(scratch, scratchSz, kid, kidLen,
+            NULL, 0u, NULL, 0u, NULL, 0u) != 0)) {
+        ret = WOLFCOSE_E_INVALID_ARG;
+    }
+    if ((ret == WOLFCOSE_SUCCESS) &&
+        (wolfCose_ScratchOverlaps(scratch, scratchSz,
+            (const uint8_t*)outLen, sizeof(*outLen),
+            NULL, 0u, NULL, 0u, NULL, 0u) != 0)) {
+        ret = WOLFCOSE_E_INVALID_ARG;
+    }
+    if (ret == WOLFCOSE_SUCCESS) {
+        scratchUsed = 1;
+    }
     /* Reject inconsistent (kid, kidLen) pairs to surface caller mistakes
      * instead of silently dropping the kid header. */
     if ((ret == WOLFCOSE_SUCCESS) &&
@@ -777,7 +802,8 @@ int wc_CoseSign1_Sign_ex(WOLFCOSE_KEY* key, int32_t alg,
         int digestSz = 0;
         size_t coordSz = 0;
 
-        if (key->kty != WOLFCOSE_KTY_EC2) {
+        if ((key->kty != WOLFCOSE_KTY_EC2) ||
+            (key->attachedType != WOLFCOSE_ATT_ECC)) {
             ret = WOLFCOSE_E_COSE_KEY_TYPE;
         }
 
@@ -886,9 +912,7 @@ int wc_CoseSign1_Sign_ex(WOLFCOSE_KEY* key, int32_t alg,
         size_t expectedSigSz = 0;
 
         /* RFC 9964: AKP key whose level matches the algorithm. */
-        if (ret == WOLFCOSE_SUCCESS) {
-            ret = wolfCose_MlDsaCheckKey(key, alg);
-        }
+        ret = wolfCose_MlDsaCheckKey(key, alg);
 
         if (ret == WOLFCOSE_SUCCESS) {
             ret = wolfCose_SigSize(alg, &expectedSigSz);
@@ -1052,7 +1076,7 @@ int wc_CoseSign1_Sign_ex(WOLFCOSE_KEY* key, int32_t alg,
     /* Cleanup: always executed */
     (void)wolfCose_ForceZero(hashBuf, sizeof(hashBuf));
     (void)wolfCose_ForceZero(sigBuf, sizeof(sigBuf));
-    if (scratch != NULL) {
+    if ((scratch != NULL) && (scratchUsed != 0)) {
         (void)wolfCose_ForceZero(scratch, scratchSz);
     }
     if (ret != WOLFCOSE_SUCCESS) {
@@ -1096,6 +1120,7 @@ int wolfCose_Sign1_Verify_ex(const WOLFCOSE_KEY* key,
     const uint8_t* verifyPayload = NULL;
     size_t verifyPayloadLen = 0;
     int algProtected = 0;
+    int scratchUsed = 0;
 
     if ((key == NULL) || (in == NULL) || (scratch == NULL) || (hdr == NULL) ||
         (payload == NULL) || (payloadLen == NULL)) {
@@ -1114,6 +1139,20 @@ int wolfCose_Sign1_Verify_ex(const WOLFCOSE_KEY* key,
         ret = WOLFCOSE_E_INVALID_ARG;
     }
 #endif
+    if ((ret == WOLFCOSE_SUCCESS) &&
+        (wolfCose_ScratchOverlaps(scratch, scratchSz, in, inSz,
+            detachedPayload, detachedLen, extAad, extAadLen, NULL, 0u) != 0)) {
+        ret = WOLFCOSE_E_INVALID_ARG;
+    }
+    if ((ret == WOLFCOSE_SUCCESS) &&
+        (wolfCose_ScratchOverlaps(scratch, scratchSz, (const uint8_t*)hdr,
+            sizeof(*hdr), (const uint8_t*)payload, sizeof(*payload),
+            (const uint8_t*)payloadLen, sizeof(*payloadLen), NULL, 0u) != 0)) {
+        ret = WOLFCOSE_E_INVALID_ARG;
+    }
+    if (ret == WOLFCOSE_SUCCESS) {
+        scratchUsed = 1;
+    }
 
     if (ret == WOLFCOSE_SUCCESS) {
         (void)XMEMSET(hdr, 0, sizeof(WOLFCOSE_HDR));
@@ -1180,6 +1219,10 @@ int wolfCose_Sign1_Verify_ex(const WOLFCOSE_KEY* key,
         else {
             ret = wolfCose_CBOR_DecodeBstr_ex(&ctx, &payloadData,
                 &payloadDataLen, flags);
+            /* A message with its own payload must not also take a detached one. */
+            if ((ret == WOLFCOSE_SUCCESS) && (detachedPayload != NULL)) {
+                ret = WOLFCOSE_E_INVALID_ARG;
+            }
             if (ret == WOLFCOSE_SUCCESS) {
                 verifyPayload = payloadData;
                 verifyPayloadLen = payloadDataLen;
@@ -1405,9 +1448,7 @@ int wolfCose_Sign1_Verify_ex(const WOLFCOSE_KEY* key,
         int verified = 0;
 
         /* RFC 9964: AKP key whose level matches the algorithm. */
-        if (ret == WOLFCOSE_SUCCESS) {
-            ret = wolfCose_MlDsaCheckKey(key, alg);
-        }
+        ret = wolfCose_MlDsaCheckKey(key, alg);
         if (ret == WOLFCOSE_SUCCESS) {
             mldsaKey = key->key.mldsa;
             INJECT_FAILURE(WOLF_FAIL_MLDSA_VERIFY, -1,
@@ -1480,7 +1521,7 @@ int wolfCose_Sign1_Verify_ex(const WOLFCOSE_KEY* key,
 
     /* Cleanup: always executed */
     (void)wolfCose_ForceZero(hashBuf, sizeof(hashBuf));
-    if (scratch != NULL) {
+    if ((scratch != NULL) && (scratchUsed != 0)) {
         (void)wolfCose_ForceZero(scratch, scratchSz);
     }
 

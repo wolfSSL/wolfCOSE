@@ -169,6 +169,8 @@ int main(void)
     WOLFCOSE_EAT_PSA_TOKEN token;
     uint8_t rawToken[512];
     uint8_t scratch[WOLFCOSE_MAX_SCRATCH_SZ];
+    uint8_t qx[sizeof(kIakX)];
+    uint8_t qy[sizeof(kIakY)];
     size_t rawTokenLen = 0u;
     int ret;
     int rc = 1;
@@ -186,8 +188,10 @@ int main(void)
         }
     }
     if (ret == WOLFCOSE_SUCCESS) {
-        ret = wc_ecc_import_unsigned(&eccKey, (byte*)kIakX, (byte*)kIakY,
-            NULL, ECC_SECP256R1);
+        /* Older wolfSSL releases take non-const coordinates. */
+        (void)XMEMCPY(qx, kIakX, sizeof(qx));
+        (void)XMEMCPY(qy, kIakY, sizeof(qy));
+        ret = wc_ecc_import_unsigned(&eccKey, qx, qy, NULL, ECC_SECP256R1);
     }
     if (ret == WOLFCOSE_SUCCESS) {
         ret = wc_CoseKey_Init(&key);
